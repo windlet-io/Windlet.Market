@@ -1,0 +1,26 @@
+# CLAUDE.md
+
+How Windlet is built and shipped is [`Windlet.Api/SDLC.md`](https://github.com/Amarcode-Studios/Windlet.Api/blob/main/SDLC.md), the one lifecycle of the
+Windlet repositories, with the local testbed `Windlet.Api/TESTBED.md`; this repository's own rules are
+[`.github/instructions/general.instructions.md`](.github/instructions/general.instructions.md). Read both before changing anything, and keep them the current rule when a change moves the process. What the component is and how to
+run it is [`README.md`](README.md). In short:
+
+- Every change is made on `main`, one commit per piece of work, the subject one plain sentence saying what changed and
+  why, with no type prefix; the one prefix is `Review:` on a commit that answers the review. Commits end with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`. No branch,
+  no pull request. Open work is an issue on the Behavioralstate board (behavioralstate/spec, epic #55), never a plan
+  file or a `TODO`.
+- Three gates before every push, in this order: the local gate, `scripts/gate.ps1` (or `scripts/gate.sh`), builds and
+  tests in Release and must end in `GATE GREEN`; the testbed's lanes for this repository (`Windlet.Api/TESTBED.md`);
+  then the review, `/windlet-review`, every finding fixed on `main` with a test or set aside with its reason. The gates
+  run again on the head that is pushed.
+- The market is the orders and the nodes: a command is a schema under `src/Adapter/Schemas/<command>/1.0/` with
+  `x-scope` (`tenant`, `node`; `x-sender: person` when only the signed-in person sends it), a command class under
+  `src/Domain/Commands`, a mapper under `src/Adapter/Mappers`, a handler in the Worker, a payload sample under
+  `src/Tests/PayloadSamples` and a test that drives it through the Worker (and the clock, where it decides) and reads the
+  events. Every guard in an aggregate is a silent no-op; the edge refuses in words first. An event's constructor mirrors
+  its properties name for name; an event on a stream is never changed, only versioned.
+- Nothing is simulated: placement is on nodes that are up and hold a key, and an order no node takes waits for its
+  deadline and fails with its reason. The clock is one process; the deployment runs one replica.
+- No secret in any file: the store and the broker come from the environment or from the placeholders in
+  `appsettings.Development.json`; a node's key is a hash on the stream, never the key. No release and no version bump
+  unasked.

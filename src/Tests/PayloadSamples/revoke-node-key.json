@@ -1,0 +1,12 @@
+{
+  "id": "d2000000-0000-4000-8000-000000000004",
+  "time": "2026-10-24T11:00:00.000Z",
+  "type": "RevokeNodeKey",
+  "source": "market",
+  "dataSchema": "revoke-node-key/1.0",
+  "dataContentType": "application/json",
+  "data": {
+    "TenantId": "acct-host",
+    "Node": "lab-a"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RevokeNodeKey",
+  "description": "Ends a node's key, sent by the person themselves, signed in: the key opens nothing and the node takes no order; the node stays registered and may be given a new key by registering its name again. Produces: NodeKeyRevokedV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The operator's account: the route binds it." },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." }
+  },
+  "required": ["TenantId", "Node"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "tenant",
+  "x-sender": "person"
+}

@@ -1,0 +1,27 @@
+using Evento;
+
+namespace Domain.Commands;
+
+/// <summary>
+/// An account orders a workload by size. The edge validated the size against its menu and wrote the size's floors and its
+/// price here after validation (MemoryBytes, ComputeApi, ComputeVersion, PricePerSecond, Currency), with who sent it: the
+/// market places and bills by what the order carries, never by a menu of its own.
+/// </summary>
+public class RunJob : Command
+{
+    /// <summary>The order's id, minted by the client: the stream key and the correlation of every fact about it.</summary>
+    public string CorrelationId { get; set; } = string.Empty;
+    public string TenantId { get; set; } = string.Empty;
+    public string Size { get; set; } = string.Empty;
+    public string Image { get; set; } = string.Empty;
+    public List<string>? Args { get; set; }
+    public int? DeadlineSeconds { get; set; }
+    public long MemoryBytes { get; set; }
+    public string ComputeApi { get; set; } = string.Empty;
+    public string? ComputeVersion { get; set; }
+    public decimal PricePerSecond { get; set; }
+    public string Currency { get; set; } = string.Empty;
+    public string? SenderId { get; set; }
+    public string? SenderKind { get; set; }
+    public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
+}

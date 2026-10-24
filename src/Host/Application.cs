@@ -1,0 +1,238 @@
+using Adapter;
+using CloudEventData;
+using Evento;
+using Evento.Repository.Grpc;
+using KurrentDB.Client;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+using System.Text;
+using System.Text.Json;
+
+namespace Host;
+
+/// <summary>
+/// The market's host: rebuilds the clock's view from the store, then consumes the market's queue and runs the clock, the two
+/// under one lock so a command and a tick never interleave. One replica runs it: the clock is one process.
+/// </summary>
+public class Application : IHostedService
+{
+    private readonly Settings _settings;
+    private readonly IConnectionFactory _connectionFactory;
+    private IConnection? _connection;
+    private AsyncEventingBasicConsumer? _consumer;
+    private IChannel? _channel;
+    private Worker? _worker;
+    private MarketClock? _clock;
+    private readonly MarketView _view = new();
+    private readonly object _gate = new();
+    private readonly ILogger<Application> _logger;
+    /// <summary>The command catalogue shipped beside the binaries: every payload is validated against it before it is mapped.</summary>
+    private readonly SchemaCatalogue _schemas = SchemaCatalogue.FromDirectory();
+    private CancellationTokenSource? _connectionCts;
+    private Task? _ticking;
+    /// <summary>Stops the host on a HostFault: the message stays queued for the restarted host.</summary>
+    private readonly IHostApplicationLifetime? _lifetime;
+
+    public Application(IConnectionFactory connectionFactory, Settings settings, ILogger<Application> logger, IHostApplicationLifetime? lifetime = null)
+    {
+        _lifetime = lifetime;
+        _settings = settings;
+        _connectionFactory = connectionFactory;
+        _logger = logger;
+    }
+
+    private static string BuildSafeLog(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return string.Empty;
+        return value.Length <= 8
+            ? new string('*', value.Length)
+            : string.Concat(value.AsSpan(0, 4), new string('*', value.Length - 8), value.AsSpan(value.Length - 4));
+    }
+
+    public async Task StartAsync(CancellationToken token)
+    {
+        _connectionCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        if (string.IsNullOrWhiteSpace(_settings.QueueName))
+        {
+            _logger.LogCritical("Settings.QueueName is not set. The application cannot start without a valid queue name.");
+            throw new InvalidOperationException("Settings.QueueName is not set. Please check your configuration.");
+        }
+
+        var client = SharedKurrentDbClient.BuildClient(_settings);
+        var repository = new ObservedRepository(new EventStoreDomainRepository(_settings.EventCategory, client), _view);
+        await RebuildAsync(client, _connectionCts.Token);
+        var now = DateTime.UtcNow;
+        _worker = new Worker(repository,
+            new WorkerOptions { ReadingsRecordEvery = TimeSpan.FromSeconds(Math.Max(1, _settings.ReadingsRecordSeconds)), NodeHeard = _view.Heard },
+            _logger, _schemas);
+        _clock = new MarketClock(repository, _view, ClockOptions.From(_settings), now, _logger);
+
+        try
+        {
+            while (!_connectionCts.Token.IsCancellationRequested)
+            {
+                try
+                {
+                    _connection = await _connectionFactory.CreateConnectionAsync(token);
+                    _channel = await _connection.CreateChannelAsync(cancellationToken: token);
+                    _logger.LogInformation("Connected to RabbitMQ Host: '{Host}'", BuildSafeLog(_settings.BUS_LINK));
+                    _logger.LogInformation("Listening to '{Queue}' queue", _settings.QueueName);
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError("RabbitMQ connection failed: {Message}. Will retry in 5 seconds.", ex.GetBaseException().Message);
+                    await Task.Delay(TimeSpan.FromSeconds(5), _connectionCts.Token);
+                }
+            }
+            if (_connectionCts.Token.IsCancellationRequested) return;
+            if (_channel is null) return; // never: the loop leaves only cancelled or connected
+
+            // The dead-letter exchange and queue are declared here too, as every sender declares them: a message the market
+            // rejects is kept, whoever declared the queue first.
+            var dlx = $"dlx-{_settings.QueueName}";
+            await _channel.ExchangeDeclareAsync(dlx, ExchangeType.Direct, durable: true, cancellationToken: token);
+            await _channel.QueueDeclareAsync($"{_settings.QueueName}-dlq", true, false, false, cancellationToken: token);
+            await _channel.QueueBindAsync($"{_settings.QueueName}-dlq", dlx, _settings.QueueName, cancellationToken: token);
+            var args = new Dictionary<string, object?>
+            {
+                { "x-dead-letter-exchange", dlx },
+                { "x-dead-letter-routing-key", _settings.QueueName }
+            };
+            _logger.LogInformation("Declaring queue '{Queue}' with args: {Args}", _settings.QueueName, string.Join(", ", args.Select(kv => $"{kv.Key}={kv.Value}")));
+            await _channel.QueueDeclareAsync(_settings.QueueName, true, false, false, args, cancellationToken: token);
+
+            try
+            {
+                await _channel.BasicQosAsync(0, 10, false, token);
+                _logger.LogInformation("Set channel prefetch count to 10");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to set prefetch count");
+            }
+
+            _consumer = new AsyncEventingBasicConsumer(_channel);
+            _consumer.ReceivedAsync += async (model, ea) =>
+            {
+                _logger.LogInformation("Received message with delivery tag: {DeliveryTag} from queue: {Queue}", ea.DeliveryTag, _settings.QueueName);
+                var message = default(CloudEventRequest);
+                try
+                {
+                    var body = ea.Body.ToArray();
+                    message = JsonSerializer.Deserialize<CloudEventRequest>(Encoding.UTF8.GetString(body))
+                        ?? throw new ArgumentException("The message is not a CloudEvent.");
+                    lock (_gate) _worker.Process(message);
+                    _logger.LogInformation("Processed message from '{Queue}' queue: {Id}", _settings.QueueName, message.Id);
+
+                    // Acknowledge only if processing succeeds
+                    await _channel.BasicAckAsync(ea.DeliveryTag, false, token);
+                }
+                catch (Exception ex) when (HostFault.Is(ex))
+                {
+                    // The host cannot run its own code (HostFault): the message is innocent. Leave it unacknowledged and
+                    // stop — the broker re-queues it when the connection closes and the restarted host handles it.
+                    // Dead-lettered, it would be lost: a dead-lettered message is never replayed.
+                    _logger.LogError(ex.GetBaseException(), "Host fault while processing a message — stopping the host; the message stays queued");
+                    Environment.ExitCode = 1;
+                    _lifetime?.StopApplication();
+                }
+                catch (Exception ex)
+                {
+                    await _channel.BasicRejectAsync(ea.DeliveryTag, false, token);
+                    _logger.LogError(ex.GetBaseException(), "Failed to process message from '{Queue}' queue: {Id}", _settings.QueueName, message?.Id);
+                }
+            };
+
+            try
+            {
+                var consumerTag = await _channel.BasicConsumeAsync(_settings.QueueName, false, _consumer, cancellationToken: token);
+                _logger.LogInformation("Consumer registered with tag: {ConsumerTag} on queue: {Queue}", consumerTag, _settings.QueueName);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to register consumer on queue: {Queue}", _settings.QueueName);
+                throw;
+            }
+
+            _ticking = TickAsync(_connectionCts.Token);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unhandled exception during RabbitMQ consumer setup.");
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Reads every market event from the store, in the order it was written, into the clock's view, before a command is consumed
+    /// or a tick runs: the clock decides on what the store holds, never on a view half rebuilt.
+    /// </summary>
+    private async Task RebuildAsync(KurrentDBClient client, CancellationToken token)
+    {
+        var started = DateTime.UtcNow;
+        var count = 0;
+        await using var subscription = client.SubscribeToAll(FromAll.Start,
+            filterOptions: new SubscriptionFilterOptions(StreamFilter.Prefix($"{_settings.EventCategory}-")), cancellationToken: token);
+        await foreach (var message in subscription.Messages.WithCancellation(token))
+        {
+            if (message is StreamMessage.CaughtUp) break;
+            if (message is not StreamMessage.Event(var resolved)) continue;
+            var id = StoredEvents.AggregateIdOf(resolved.Event.EventStreamId, _settings.EventCategory);
+            var evt = id is null ? null : StoredEvents.Decode(resolved.Event.EventType, Encoding.UTF8.GetString(resolved.Event.Data.Span));
+            if (evt is null) continue;
+            _view.Apply(id!, evt);
+            count++;
+        }
+        _logger.LogInformation("The market's view rebuilt from {Count} events in {Elapsed} ms: {Orders} orders, {Nodes} nodes",
+            count, (int)(DateTime.UtcNow - started).TotalMilliseconds, _view.Orders.Count, _view.Nodes.Count());
+    }
+
+    private async Task TickAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(Math.Max(100, _settings.TickMilliseconds)));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                try
+                {
+                    lock (_gate) _clock!.Tick(DateTime.UtcNow);
+                }
+                catch (Exception ex) when (HostFault.Is(ex))
+                {
+                    _logger.LogError(ex.GetBaseException(), "Host fault in the market's clock — stopping the host");
+                    Environment.ExitCode = 1;
+                    _lifetime?.StopApplication();
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "The market's tick failed; the next tick looks again");
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    public async Task StopAsync(CancellationToken token)
+    {
+        if (_connectionCts != null)
+        {
+            await _connectionCts.CancelAsync();
+            if (_ticking is not null) await _ticking;
+            _connectionCts.Dispose();
+        }
+        if (_connection != null)
+        {
+            await _connection.CloseAsync(token);
+        }
+        if (_channel != null)
+        {
+            _channel.Dispose();
+            _channel = null;
+        }
+    }
+}

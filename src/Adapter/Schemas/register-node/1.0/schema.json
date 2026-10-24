@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RegisterNode",
+  "description": "Registers a machine as a node of the account, sent by the person themselves, signed in: the edge mints the node's key, answers it once, and sends its hash here. Registering a name again replaces that node's key; the key it held stops opening anything. Produces: NodeRegisteredV1, or NodeKeyReplacedV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The operator's account: the route binds it." },
+    "Name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name: one word of lowercase letters, digits and hyphens, unique on the account." },
+    "KeyHash": { "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)", "description": "The node key's SHA-256 hash, written by the edge: never the key." }
+  },
+  "required": ["TenantId", "Name", "KeyHash"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "tenant",
+  "x-sender": "person"
+}

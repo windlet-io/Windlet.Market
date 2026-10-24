@@ -1,0 +1,13 @@
+{
+  "id": "d2000000-0000-4000-8000-000000000003",
+  "time": "2026-10-24T09:00:00.000Z",
+  "type": "RegisterNode",
+  "source": "market",
+  "dataSchema": "register-node/1.0",
+  "dataContentType": "application/json",
+  "data": {
+    "TenantId": "acct-host",
+    "Name": "lab-a",
+    "KeyHash": "1111111111111111111111111111111111111111111111111111111111111111"
+  }
+}

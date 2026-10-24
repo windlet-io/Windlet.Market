@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StopJob",
+  "description": "Stops one of the account's orders: one not placed yet ends at once; a placed one is asked to stop on its node, and ends with the node's JobStopped, or with the market's after a grace. Another account's order or an ended one: nothing (the edge refuses both first). Produces: JobStoppedV1, or JobStoppingV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, the CorrelationId of its run-job." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account: the route binds it." }
+  },
+  "required": ["CorrelationId", "TenantId"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "tenant"
+}
