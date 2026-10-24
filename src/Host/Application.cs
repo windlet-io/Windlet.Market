@@ -61,7 +61,7 @@ public class Application : IHostedService
         }
 
         var client = SharedKurrentDbClient.BuildClient(_settings);
-        var repository = new ObservedRepository(new EventStoreDomainRepository(_settings.EventCategory, client), _view);
+        var repository = new ObservedRepository(new DeletedAsNotFound(new EventStoreDomainRepository(_settings.EventCategory, client)), _view);
         await RebuildAsync(client, _connectionCts.Token);
         var now = DateTime.UtcNow;
         _worker = new Worker(repository,

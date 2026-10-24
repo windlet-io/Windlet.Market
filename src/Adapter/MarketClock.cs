@@ -46,9 +46,11 @@ public sealed class MarketClock(IDomainRepository repository, MarketView view, C
     {
         foreach (var node in view.Nodes.Where(n => n.State == Hosting.Up && now - (view.LastHeard(n.Id) ?? startedAt) > options.NodeSilence).ToList())
         {
-            var hosting = repository.GetById<Hosting>(node.Id);
-            hosting.MarkLost(now);
-            Save(hosting);
+            if (Load<Hosting>(node.Id) is { } hosting)
+            {
+                hosting.MarkLost(now);
+                Save(hosting);
+            }
             logger.LogInformation("Node {Node} of {Tenant} lost: silent past {Bound}", node.Name, node.TenantId, options.NodeSilence);
             foreach (var order in view.Orders.Where(o => o.IsLive && o.NodeId == node.Id).ToList())
                 Change(order.Id, o => o.Fail(NodeLost, now));
@@ -101,9 +103,27 @@ public sealed class MarketClock(IDomainRepository repository, MarketView view, C
 
     private void Change(string orderId, Action<Ordering> decide)
     {
-        var ordering = repository.GetById<Ordering>(orderId);
+        if (Load<Ordering>(orderId) is not { } ordering) return;
         decide(ordering);
         Save(ordering);
+    }
+
+    /// <summary>
+    /// The aggregate to decide on, or null when its stream is gone from the store (deleted: an account forgotten, a testbed run
+    /// cleaned up): it leaves the view, so no tick decides on it again and no order is placed on a node that is not there.
+    /// </summary>
+    private T? Load<T>(string id) where T : class, IAggregate, new()
+    {
+        try
+        {
+            return repository.GetById<T>(id);
+        }
+        catch (AggregateNotFoundException)
+        {
+            view.Forget(id);
+            logger.LogWarning("{Kind} {Id} is gone from the store: the market forgets it", typeof(T).Name, id);
+            return null;
+        }
     }
 
     private void Save(IAggregate aggregate)

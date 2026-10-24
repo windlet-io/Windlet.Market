@@ -105,6 +105,34 @@ public class HostingTests
     }
 
     [Test]
+    public void A_node_whose_stream_was_deleted_leaves_the_view_once_the_clock_would_decide_on_it_and_its_order_still_fails()
+    {
+        _market.NodeUp();
+        _market.OrderPlaced();
+        _market.Store.DeleteAggregate<Domain.Aggregates.Hosting>(MarketHarness.NodeId, hard: true);
+        _market.Advance(TimeSpan.FromSeconds(91));
+        Assert.DoesNotThrow(() => _market.Tick());
+        Assert.That(_market.View.Node(MarketHarness.NodeId), Is.Null, "nothing left in the store to decide on");
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason, Is.EqualTo("the node that ran it was lost"));
+
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = "6c1d7b8f-2e3a-4f4b-8c9d-8e7f6a5b4c3d" });
+        _market.Tick();
+        Assert.That(_market.Stream("6c1d7b8f-2e3a-4f4b-8c9d-8e7f6a5b4c3d").OfType<JobPlacedV1>(), Is.Empty, "never placed on a node that is gone");
+    }
+
+    [Test]
+    public void An_order_whose_stream_was_deleted_leaves_the_view_when_its_node_is_lost()
+    {
+        _market.NodeUp();
+        _market.OrderPlaced();
+        _market.Store.DeleteAggregate<Domain.Aggregates.Ordering>(MarketHarness.OrderId, hard: true);
+        _market.Advance(TimeSpan.FromSeconds(91));
+        Assert.DoesNotThrow(() => _market.Tick());
+        Assert.That(_market.View.Order(MarketHarness.OrderId), Is.Null);
+        Assert.That(_market.NodeEvents.OfType<NodeStateChangedV1>().Select(e => e.State), Is.EqualTo(new[] { "up", "lost" }), "the node is still lost");
+    }
+
+    [Test]
     public void A_fact_counts_as_hearing_the_node_and_a_report_after_it_was_lost_brings_it_back_up()
     {
         _market.NodeUp();

@@ -56,6 +56,14 @@ public sealed class MarketView
     public void Heard(string nodeId, DateTime at) => _heard[nodeId] = at;
     public DateTime? LastHeard(string nodeId) => _heard.TryGetValue(nodeId, out var at) ? at : null;
 
+    /// <summary>An order or a node whose stream the store no longer holds.</summary>
+    public void Forget(string aggregateId)
+    {
+        if (_ordersById.Remove(aggregateId, out var order)) _orders.Remove(order);
+        _nodes.Remove(aggregateId);
+        _heard.Remove(aggregateId);
+    }
+
     /// <summary>Folds one event saved on the stream of <paramref name="aggregateId"/>.</summary>
     public void Apply(string aggregateId, Event evt)
     {
