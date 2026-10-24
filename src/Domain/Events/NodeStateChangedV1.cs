@@ -1,6 +1,6 @@
 namespace Domain.Events;
 
-/// <summary>The node came up (its first report, or one after it was lost) or was lost (silent past the bound).</summary>
+/// <summary>The market's process manager found the node heard (up) or silent past the bound (lost).</summary>
 public class NodeStateChangedV1 : Evento.Event
 {
     public NodeStateChangedV1(string state, DateTime changedAt, IDictionary<string, string> metadata)

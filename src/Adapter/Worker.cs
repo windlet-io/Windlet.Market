@@ -23,6 +23,9 @@ public class Worker
 
     private readonly Dictionary<string, Func<CloudEventRequest, Command>> _deserializers = CreateDeserializersMapping();
 
+    /// <summary>The readings an older edge sent to the market's queue: dropped on arrival (<see cref="Process"/>).</summary>
+    public const string RetiredReadingsSchema = "report-readings/1.0";
+
     public Worker(IDomainRepository domainRepository, ILogger logger) : this(domainRepository, new WorkerOptions(), logger) { }
 
     /// <param name="schemas">The command catalogue every payload is validated against before it is mapped; null validates nothing (a test of the domain alone).</param>
@@ -41,6 +44,14 @@ public class Worker
             throw new ArgumentException($"CloudRequest '{cloudRequest.Id}' has no DataSchema: send '<command>/1.0', e.g. 'run-job/1.0'.");
         if (cloudRequest.Source is null)
             throw new ArgumentException($"CloudRequest '{cloudRequest.Id}' has no Source: send 'market'.");
+
+        // A node's readings are telemetry (Windlet.Telemetry), never a command here; an edge older than this market still sends
+        // them until it is replaced, and they are dropped, not dead-lettered: nothing about the message is wrong.
+        if (cloudRequest.DataSchema.ToString() == RetiredReadingsSchema)
+        {
+            _logger.LogDebug("'{Schema}' dropped: a node's readings are Windlet.Telemetry's", RetiredReadingsSchema);
+            return;
+        }
 
         if (!_deserializers.ContainsKey(cloudRequest.DataSchema.ToString()))
             throw new Exception($"I can't find a mapper for schema:'{cloudRequest.DataSchema}' source:'{cloudRequest.Source}'");
@@ -179,12 +190,18 @@ public class Worker
     /// <summary>
     /// Each fact is recorded on its own order's stream, saved here, one by one: a redelivery after a crash between two saves records
     /// only the facts that were not (each is once per fact id). A fact names its order by data.order, data.job or correlationid,
-    /// and gets the node's name as its data.peer when it gives none; it is recorded only on an order placed on this node (the edge
-    /// opened the node's own door with its key). A fact naming the platform as its source records nothing.
+    /// and gets the node's name as its data.peer when it gives none; it is recorded only on an order placed on this node, and only
+    /// while the node holds a key (the edge's door reads keys from an index that lags a revoke). A fact naming the platform as its
+    /// source records nothing.
     /// </summary>
     private IAggregate Handle(ReportFacts command)
     {
         var nodeId = command.Metadata["$correlationId"];
+        if (TryGet<Hosting>(nodeId) is not { HoldsKey: true })
+        {
+            _logger.LogInformation("ReportFacts from an unknown node, or one that holds no key — ignored");
+            return NoOp();
+        }
         var now = _options.UtcNow();
         foreach (var fact in (command.Facts ?? []).OfType<JsonObject>())
         {

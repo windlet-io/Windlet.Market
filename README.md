@@ -26,7 +26,7 @@ them to Windlet.Telemetry.
 The process manager's commands are platform-scope (`x-scope: platform`): only the platform credential sends them, through
 Windlet.Api. Each carries what the decision needs and the market guards it on its own stream: an order placed once, failed
 for a reason that fits it (node-lost only once placed, no-node-in-time only before), asked to stop once, ended by the market
-only after it was asked; a node up only while it holds a key, lost only while up. The reasons the events record are the
+only after it was asked; a node brought up only while it holds a key, lost only while up, its facts heard only while it holds one. The reasons the events record are the
 market's (`Ordering`). `NodeReadingsReportedV1`, recorded before the readings left the stream, still replays and is never
 raised again.
 

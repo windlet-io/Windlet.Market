@@ -1,8 +1,8 @@
 namespace Domain.Events;
 
 /// <summary>
-/// The node's driver and devices as it reported them, best-peer's shape verbatim: recorded when what placement reads changes (a
-/// device, its memory, its compute, its availability, the driver) and otherwise at most once a bound, never on every report.
+/// The node's driver and devices as it reported them, best-peer's shape verbatim. No longer raised (a node's readings are
+/// Windlet.Telemetry's, never an event); kept so the streams that hold it still replay, where it changes nothing.
 /// </summary>
 public class NodeReadingsReportedV1 : Evento.Event
 {

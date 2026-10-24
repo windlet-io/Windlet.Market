@@ -156,6 +156,31 @@ public class OrderingTests
     }
 
     [Test]
+    public void A_fact_from_a_node_whose_key_was_revoked_records_nothing()
+    {
+        _market.NodeUp();
+        _market.OrderPlaced();
+        _market.Send("revoke-node-key");
+        _market.Fact("JobStarted", "f-revoked");
+        Assert.That(_market.OrderEvents.OfType<NodeFactReportedV1>(), Is.Empty, "the edge's door may still take the old key while its index catches up");
+
+        _market.Send("register-node", new Dictionary<string, dynamic?> { ["KeyHash"] = new string('2', 64) });
+        _market.Fact("JobStarted", "f-rekeyed");
+        Assert.That(_market.OrderEvents.OfType<NodeFactReportedV1>().Single().FactId, Is.EqualTo("f-rekeyed"));
+    }
+
+    [Test]
+    public void Readings_an_older_edge_still_sends_are_dropped_not_dead_lettered()
+    {
+        _market.NodeUp();
+        var readings = Helpers.BuildCloudRequest("./PayloadSamples/register-node.json", _market.Now);
+        readings.DataSchema = new Uri(Adapter.Worker.RetiredReadingsSchema, UriKind.RelativeOrAbsolute);
+        readings.Type = "ReportReadings";
+        Assert.DoesNotThrow(() => _market.Worker.Process(readings), "a throw dead-letters it");
+        Assert.That(_market.NodeEvents.Select(e => e.GetType().Name), Is.EqualTo(new[] { nameof(NodeRegisteredV1), nameof(NodeStateChangedV1) }), "never an event");
+    }
+
+    [Test]
     public void A_fact_after_the_order_ended_records_nothing()
     {
         _market.NodeUp();
