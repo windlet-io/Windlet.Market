@@ -1,0 +1,12 @@
+{
+  "id": "d3000000-0000-4000-8000-000000000006",
+  "time": "2026-10-24T10:01:00.000Z",
+  "type": "MarkNodeLost",
+  "source": "market",
+  "dataSchema": "mark-node-lost/1.0",
+  "dataContentType": "application/json",
+  "data": {
+    "TenantId": "acct-host",
+    "Node": "lab-a"
+  }
+}

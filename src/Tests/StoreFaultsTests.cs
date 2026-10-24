@@ -51,7 +51,7 @@ public class StoreFaultsTests
     {
         var deleted = new KurrentDB.Client.StreamDeletedException("WindletMarket-Ordering-x", new RpcException(new Status(StatusCode.FailedPrecondition, "stream-deleted")));
         var thrown = Thrown(new AggregateException(deleted));
-        Assert.That(thrown, Is.TypeOf<AggregateNotFoundException>(), "the clock forgets it: no restart loop on a tombstone");
+        Assert.That(thrown, Is.TypeOf<AggregateNotFoundException>(), "the command is ignored: no restart loop on a tombstone");
         Assert.That(HostFault.Is(thrown), Is.False);
     }
 

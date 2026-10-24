@@ -14,13 +14,12 @@ run it is [`README.md`](README.md). In short:
   then the review, `/windlet-review`, every finding fixed on `main` with a test or set aside with its reason. The gates
   run again on the head that is pushed.
 - The market is the orders and the nodes: a command is a schema under `src/Adapter/Schemas/<command>/1.0/` with
-  `x-scope` (`tenant`, `node`; `x-sender: person` when only the signed-in person sends it), a command class under
-  `src/Domain/Commands`, a mapper under `src/Adapter/Mappers`, a handler in the Worker, a payload sample under
-  `src/Tests/PayloadSamples` and a test that drives it through the Worker (and the clock, where it decides) and reads the
-  events. Every guard in an aggregate is a silent no-op; the edge refuses in words first. An event's constructor mirrors
+  `x-scope` (`tenant`, `node`, `platform` for the process manager's; `x-sender: person` when only the signed-in person
+  sends it), a command class under `src/Domain/Commands`, a mapper under `src/Adapter/Mappers`, a handler in the Worker, a
+  payload sample under `src/Tests/PayloadSamples` and a test that drives it through the Worker and reads the events. Every guard in an aggregate is a silent no-op; the edge refuses in words first. An event's constructor mirrors
   its properties name for name; an event on a stream is never changed, only versioned.
-- Nothing is simulated: placement is on nodes that are up and hold a key, and an order no node takes waits for its
-  deadline and fails with its reason. The clock is one process; the deployment runs one replica.
+- No clock, no view, no telemetry: what is due on a clock is a command of market-pm (Windlet.ProcessManagers), and a
+  node's readings go to Windlet.Telemetry, never onto a stream (`Windlet.Api/ARCHITECTURE.md`).
 - No secret in any file: the store and the broker come from the environment or from the placeholders in
   `appsettings.Development.json`; a node's key is a hash on the stream, never the key. No release and no version bump
   unasked.

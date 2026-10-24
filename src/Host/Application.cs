@@ -2,7 +2,6 @@ using Adapter;
 using CloudEventData;
 using Evento;
 using Evento.Repository.Grpc;
-using KurrentDB.Client;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
@@ -13,8 +12,8 @@ using System.Text.Json;
 namespace Host;
 
 /// <summary>
-/// The market's host: rebuilds the clock's view from the store, then consumes the market's queue and runs the clock, the two
-/// under one lock so a command and a tick never interleave. One replica runs it: the clock is one process.
+/// The market's host: consumes the market's queue, one command at a time, each executed in its aggregate's handler. It keeps no
+/// clock and no view: what is due on a clock is a command of the market's process manager (Windlet.ProcessManagers).
 /// </summary>
 public class Application : IHostedService
 {
@@ -24,8 +23,6 @@ public class Application : IHostedService
     private AsyncEventingBasicConsumer? _consumer;
     private IChannel? _channel;
     private Worker? _worker;
-    private MarketClock? _clock;
-    private readonly MarketView _view = new();
     private readonly object _gate = new();
     /// <summary>Set on a HostFault: no prefetched message is handled after it, so none overtakes the one left queued.</summary>
     private volatile bool _faulted;
@@ -33,7 +30,6 @@ public class Application : IHostedService
     /// <summary>The command catalogue shipped beside the binaries: every payload is validated against it before it is mapped.</summary>
     private readonly SchemaCatalogue _schemas = SchemaCatalogue.FromDirectory();
     private CancellationTokenSource? _connectionCts;
-    private Task? _ticking;
     /// <summary>Stops the host on a HostFault: the message stays queued for the restarted host.</summary>
     private readonly IHostApplicationLifetime? _lifetime;
 
@@ -63,13 +59,8 @@ public class Application : IHostedService
         }
 
         var client = SharedKurrentDbClient.BuildClient(_settings);
-        var repository = new ObservedRepository(new StoreFaults(new EventStoreDomainRepository(_settings.EventCategory, client)), _view);
-        await RebuildAsync(client, _connectionCts.Token);
-        var now = DateTime.UtcNow;
-        _worker = new Worker(repository,
-            new WorkerOptions { ReadingsRecordEvery = TimeSpan.FromSeconds(Math.Max(1, _settings.ReadingsRecordSeconds)), NodeHeard = _view.Heard },
-            _logger, _schemas);
-        _clock = new MarketClock(repository, _view, ClockOptions.From(_settings), now, _logger);
+        var repository = new StoreFaults(new EventStoreDomainRepository(_settings.EventCategory, client));
+        _worker = new Worker(repository, new WorkerOptions(), _logger, _schemas);
 
         try
         {
@@ -161,8 +152,6 @@ public class Application : IHostedService
                 _logger.LogError(ex, "Failed to register consumer on queue: {Queue}", _settings.QueueName);
                 throw;
             }
-
-            _ticking = TickAsync(_connectionCts.Token);
         }
         catch (Exception ex)
         {
@@ -172,62 +161,8 @@ public class Application : IHostedService
     }
 
     /// <summary>
-    /// Reads every market event from the store, in the order it was written, into the clock's view, before a command is consumed
-    /// or a tick runs: the clock decides on what the store holds, never on a view half rebuilt.
-    /// </summary>
-    private async Task RebuildAsync(KurrentDBClient client, CancellationToken token)
-    {
-        var started = DateTime.UtcNow;
-        var count = 0;
-        await using var subscription = client.SubscribeToAll(FromAll.Start,
-            filterOptions: new SubscriptionFilterOptions(StreamFilter.Prefix($"{_settings.EventCategory}-")), cancellationToken: token);
-        await foreach (var message in subscription.Messages.WithCancellation(token))
-        {
-            if (message is StreamMessage.CaughtUp) break;
-            if (message is not StreamMessage.Event(var resolved)) continue;
-            var id = StoredEvents.AggregateIdOf(resolved.Event.EventStreamId, _settings.EventCategory);
-            var evt = id is null ? null : StoredEvents.Decode(resolved.Event.EventType, Encoding.UTF8.GetString(resolved.Event.Data.Span));
-            if (evt is null) continue;
-            _view.Apply(id!, evt);
-            count++;
-        }
-        _logger.LogInformation("The market's view rebuilt from {Count} events in {Elapsed} ms: {Orders} orders, {Nodes} nodes",
-            count, (int)(DateTime.UtcNow - started).TotalMilliseconds, _view.Orders.Count, _view.Nodes.Count());
-    }
-
-    private async Task TickAsync(CancellationToken token)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(Math.Max(100, _settings.TickMilliseconds)));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(token))
-            {
-                try
-                {
-                    if (!Guarded(() => _clock!.Tick(DateTime.UtcNow))) return;
-                }
-                catch (Exception ex) when (HostFault.Is(ex))
-                {
-                    // The store included: an append it committed but did not confirm would leave the view behind the store, so the
-                    // restarted host rebuilds the view from the store instead of deciding on a stale one.
-                    _logger.LogError(ex.GetBaseException(), "Host fault in the market's clock — stopping the host");
-                    _faulted = true;
-                    Environment.ExitCode = 1;
-                    _lifetime?.StopApplication();
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "The market's tick failed; the next tick looks again");
-                }
-            }
-        }
-        catch (OperationCanceledException) { }
-    }
-
-    /// <summary>
-    /// Runs one piece of the market's work under the gate the consumer and the clock share, unless a HostFault came first; a
-    /// HostFault is marked before the gate is released, so neither the next message nor the next tick decides after it.
+    /// Runs one command under the gate, unless a HostFault came first; a HostFault is marked before the gate is released, so no
+    /// later message is handled after it.
     /// </summary>
     private bool Guarded(Action work)
     {
@@ -252,7 +187,6 @@ public class Application : IHostedService
         if (_connectionCts != null)
         {
             await _connectionCts.CancelAsync();
-            if (_ticking is not null) await _ticking;
             _connectionCts.Dispose();
         }
         if (_connection != null)

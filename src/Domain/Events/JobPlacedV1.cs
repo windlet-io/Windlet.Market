@@ -1,6 +1,6 @@
 namespace Domain.Events;
 
-/// <summary>The market's clock placed the order on a device of a node: the node is told to run it. The node may be another account's.</summary>
+/// <summary>The market's process manager placed the order on a device of a node: the node is told to run it. The node may be another account's.</summary>
 public class JobPlacedV1 : Evento.Event
 {
     public JobPlacedV1(string nodeId, string node, string nodeTenantId, string device, DateTime placedAt, IDictionary<string, string> metadata)

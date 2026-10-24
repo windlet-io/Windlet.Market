@@ -1,9 +1,11 @@
 # Windlet.Market
 
 The market of **Windlet**: the orders an account places by size and the nodes that run them. A component that consumes
-commands from its queue (`sbq-windlet-market`), appends events to KurrentDB under the category `WindletMarket`, and runs
-the market's clock. Windlet.Synchroniser folds the events into the index Windlet.Api reads; nothing of an order or a node
-is held by the API.
+commands from its queue (`sbq-windlet-market`) and appends events to KurrentDB under the category `WindletMarket`. It keeps
+no clock: what is due on one (a placement, a node silent too long, a deadline, a grace) is a command of the market's process
+manager, market-pm in Windlet.ProcessManagers. Windlet.Synchroniser folds the events into the index Windlet.Api reads;
+nothing of an order or a node is held by the API. A node's readings are telemetry, never an event here: Windlet.Api hands
+them to Windlet.Telemetry.
 
 ## Commands
 
@@ -13,24 +15,20 @@ is held by the API.
 | `stop-job` | the account | `JobStoppedV1` (not placed yet) or `JobStoppingV1` (placed: its node is asked) |
 | `register-node` | the person, signed in; the edge mints the node's key and sends its hash | `NodeRegisteredV1`, or `NodeKeyReplacedV1` for a name registered again |
 | `revoke-node-key` | the person, signed in | `NodeKeyRevokedV1` |
-| `report-readings` | the node, with its key | `NodeStateChangedV1` (up), `NodeReadingsReportedV1` |
 | `report-facts` | the node, with its key | `NodeFactReportedV1` on each order's stream |
+| `place-job` | market-pm, on a free device of a node that is up, holds a key and meets the order's floors | `JobPlacedV1` |
+| `fail-job` | market-pm: `node-lost` (its node is lost) or `no-node-in-time` (no node took it before its deadline) | `JobFailedV1` |
+| `stop-overdue-job` | market-pm, for a job running past its `DeadlineSeconds` | `JobStoppingV1` |
+| `end-unconfirmed-stop` | market-pm, for a stop its node did not confirm within the grace | `JobStoppedV1` |
+| `mark-node-up` | market-pm, for a node holding a key whose readings are recent | `NodeStateChangedV1` (up) |
+| `mark-node-lost` | market-pm, for a node that is up and silent past the bound | `NodeStateChangedV1` (lost) |
 
-## The clock
-
-One process, ticking every `TICK_MILLISECONDS`:
-
-- a node silent past `NODE_SILENCE_SECONDS` is lost (`NodeStateChangedV1`), and the orders it ran fail (`JobFailedV1`,
-  "the node that ran it was lost");
-- a queued order is placed (`JobPlacedV1`) on a free device of a node that is up and holds a key, whose memory and
-  compute meet the order's floors; with none, it waits for its `DeadlineSeconds` (or `QUEUE_WAIT_SECONDS` when it names
-  none) and fails ("no node could take it before its deadline"). Nothing is simulated;
-- a job running past its `DeadlineSeconds` is asked to stop (`JobStoppingV1`); a stop its node does not confirm within
-  `STOP_GRACE_SECONDS` is ended by the market (`JobStoppedV1`).
-
-The clock reads a view folded from the market's own events: rebuilt from the store when the host starts, kept current
-by the repository after every save. When a node was last heard is the process's own; after a restart every node counts
-as heard at the start. The deployment runs one replica.
+The process manager's commands are platform-scope (`x-scope: platform`): only the platform credential sends them, through
+Windlet.Api. Each carries what the decision needs and the market guards it on its own stream: an order placed once, failed
+for a reason that fits it (node-lost only once placed, no-node-in-time only before), asked to stop once, ended by the market
+only after it was asked; a node up only while it holds a key, lost only while up. The reasons the events record are the
+market's (`Ordering`). `NodeReadingsReportedV1`, recorded before the readings left the stream, still replays and is never
+raised again.
 
 ## Streams
 
@@ -42,8 +40,7 @@ as heard at the start. The deployment runs one replica.
 
 From the environment, `appsettings.json` for the defaults and `appsettings.Development.json` for the local placeholders:
 `EVENTSTORE_LINK`, `EVENTSTORE_CERTIFICATE`, `EVENTSTORE_CERTIFICATEPRIVATEKEY`, `BUS_LINK`, `QUEUE_NAME`,
-`EVENT_CATEGORY`, `TICK_MILLISECONDS` (1000), `NODE_SILENCE_SECONDS` (90), `STOP_GRACE_SECONDS` (30),
-`QUEUE_WAIT_SECONDS` (900), `READINGS_RECORD_SECONDS` (60).
+`EVENT_CATEGORY`. The bounds (a node's silence, a stop's grace, an order's wait) are market-pm's settings.
 
 ## Build and run
 

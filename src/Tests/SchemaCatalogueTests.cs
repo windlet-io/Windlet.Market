@@ -31,7 +31,7 @@ public class SchemaCatalogueTests
         var schemas = SchemaFiles.Select(SchemaIdOf).Order().ToList();
         var mappers = MapperSchemaIds.Order().ToList();
         Assert.That(schemas, Is.EqualTo(mappers), "a command exists only when it has a schema, and a schema only for a command the Worker handles");
-        Assert.That(schemas, Has.Count.EqualTo(6));
+        Assert.That(schemas, Has.Count.EqualTo(11));
         Assert.That(SchemaCatalogue.FromDirectory().Ids.Order(), Is.EqualTo(schemas));
     }
 
@@ -61,7 +61,7 @@ public class SchemaCatalogueTests
     }
 
     [Test]
-    public void The_persons_acts_are_the_persons_the_accounts_the_accounts_and_the_nodes_the_nodes()
+    public void The_persons_acts_are_the_persons_the_accounts_the_accounts_the_nodes_the_nodes_and_the_process_managers_the_platforms()
     {
         var bySender = SchemaFiles.ToDictionary(SchemaIdOf, f => JsonNode.Parse(File.ReadAllText(f))!["x-sender"]?.GetValue<string>());
         var byScope = SchemaFiles.ToDictionary(SchemaIdOf, f => JsonNode.Parse(File.ReadAllText(f))!["x-scope"]!.GetValue<string>());
@@ -71,7 +71,9 @@ public class SchemaCatalogueTests
                 Assert.That((byScope[person], bySender[person]), Is.EqualTo(("tenant", (string?)"person")), person);
             foreach (var account in new[] { "run-job/1.0", "stop-job/1.0" })
                 Assert.That((byScope[account], bySender[account]), Is.EqualTo(("tenant", (string?)null)), account);
-            foreach (var node in new[] { "report-readings/1.0", "report-facts/1.0" })
+            foreach (var platform in new[] { "place-job/1.0", "fail-job/1.0", "stop-overdue-job/1.0", "end-unconfirmed-stop/1.0", "mark-node-up/1.0", "mark-node-lost/1.0" })
+                Assert.That((byScope[platform], bySender[platform]), Is.EqualTo(("platform", (string?)null)), platform);
+            foreach (var node in new[] { "report-facts/1.0" })
                 Assert.That((byScope[node], bySender[node]), Is.EqualTo(("node", (string?)null)), node);
         });
     }
@@ -81,7 +83,7 @@ public class SchemaCatalogueTests
     {
         var catalogue = SchemaCatalogue.FromDirectory();
         var samples = Directory.EnumerateFiles(SamplesRoot, "*.json").ToList();
-        Assert.That(samples, Has.Count.EqualTo(6));
+        Assert.That(samples, Has.Count.EqualTo(11));
         Assert.Multiple(() =>
         {
             foreach (var sample in samples)

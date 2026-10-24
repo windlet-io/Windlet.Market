@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RunJob",
-  "description": "Takes an order by size: the container image to run, its arguments, and the size's floors and price, which the edge wrote from its menu after validating the size (the market keeps no menu of its own). The market's clock places it on a free device of a node that is up, holds a key and meets the floors; with none, the order waits for its DeadlineSeconds (or the market's queue bound) and then fails with its reason. Produces: JobQueuedV1, then JobPlacedV1.",
+  "description": "Takes an order by size: the container image to run, its arguments, and the size's floors and price, which the edge wrote from its menu after validating the size (the market keeps no menu of its own). The market's process manager places it on a free device of a node that is up, holds a key and meets the floors; with none, the order waits for its DeadlineSeconds (or the market's queue bound) and then fails with its reason. Produces: JobQueuedV1, then JobPlacedV1.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, minted by the client: the correlation of every fact about it." },

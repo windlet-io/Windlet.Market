@@ -7,10 +7,10 @@ using Evento;
 
 namespace Adapter.Mappers;
 
-/// <summary>A node's report of itself: keyed by the account and the name (<see cref="NodeIds"/>).</summary>
-public class ReportReadingsMapper
+/// <summary>PlaceJob, from the market's process manager: keyed by the order's id.</summary>
+public class PlaceJobMapper
 {
-    public Uri Schema => new("report-readings/1.0", UriKind.RelativeOrAbsolute);
+    public Uri Schema => new("place-job/1.0", UriKind.RelativeOrAbsolute);
     public Uri Source => new("market", UriKind.RelativeOrAbsolute);
     private readonly List<string> _dataContentTypes = ["application/json", "application/cloudevents+json"];
 
@@ -18,14 +18,14 @@ public class ReportReadingsMapper
     {
         Ensure.NotNull(request, nameof(request));
         if (!_dataContentTypes.Contains(request.DataContentType))
-            throw new ArgumentException($"While running Map in '{nameof(ReportReadingsMapper)}' I can't recognize the DataContentType:{request.DataContentType}");
+            throw new ArgumentException($"While running Map in '{nameof(PlaceJobMapper)}' I can't recognize the DataContentType:{request.DataContentType}");
         if (!request.DataSchema.Equals(Schema) || !request.Source.Equals(Source))
-            throw new ArgumentException($"While running Map in '{nameof(ReportReadingsMapper)}' I can't recognize the data (DataSchema:{request.DataSchema};Source:{request.Source})");
-        var cmd = JsonSerializer.Deserialize<ReportReadings>(request.Data.ToString()!)
-                  ?? throw new ArgumentException($"'{nameof(ReportReadingsMapper)}' could not deserialize the payload");
+            throw new ArgumentException($"While running Map in '{nameof(PlaceJobMapper)}' I can't recognize the data (DataSchema:{request.DataSchema};Source:{request.Source})");
+        var cmd = JsonSerializer.Deserialize<PlaceJob>(request.Data.ToString()!)
+                  ?? throw new ArgumentException($"'{nameof(PlaceJobMapper)}' could not deserialize the payload");
         cmd.Metadata = new Dictionary<string, string>
         {
-            {"$correlationId", NodeIds.Of(cmd.TenantId, cmd.Node)},
+            {"$correlationId", cmd.CorrelationId},
             {"source", request.Source.ToString()},
             {"$applies", request.Time.ToString("O")},
             {"cloudrequest-id", request.Id},

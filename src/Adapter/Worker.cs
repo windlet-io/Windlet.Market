@@ -8,15 +8,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Adapter;
 
-/// <summary>
-/// The seams the Worker needs from the host: the platform clock (the fallback when a command carries no `time`), how often a
-/// node's unchanged readings are recorded, and who is told a node was heard (the clock's view). Defaults are production; tests pin them.
-/// </summary>
+/// <summary>The seam the Worker needs from the host: the platform clock (the fallback when a command carries no `time`). Tests pin it.</summary>
 public class WorkerOptions
 {
     public Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
-    public TimeSpan ReadingsRecordEvery { get; set; } = TimeSpan.FromSeconds(60);
-    public Action<string, DateTime> NodeHeard { get; set; } = (_, _) => { };
 }
 
 public class Worker
@@ -61,9 +56,14 @@ public class Worker
         {
             RunJob runJob => Handle(runJob),
             StopJob stopJob => Handle(stopJob),
+            PlaceJob placeJob => OnOrder(placeJob.CorrelationId, nameof(PlaceJob), o => o.Place(placeJob, _options.UtcNow())),
+            FailJob failJob => OnOrder(failJob.CorrelationId, nameof(FailJob), o => o.Fail(failJob, _options.UtcNow())),
+            StopOverdueJob stopOverdue => OnOrder(stopOverdue.CorrelationId, nameof(StopOverdueJob), o => o.StopOverdue(stopOverdue, _options.UtcNow())),
+            EndUnconfirmedStop endStop => OnOrder(endStop.CorrelationId, nameof(EndUnconfirmedStop), o => o.EndUnconfirmedStop(endStop, _options.UtcNow())),
             RegisterNode registerNode => Handle(registerNode),
             RevokeNodeKey revokeNodeKey => Handle(revokeNodeKey),
-            ReportReadings reportReadings => Handle(reportReadings),
+            MarkNodeUp markUp => OnNode(markUp.Metadata["$correlationId"], nameof(MarkNodeUp), n => n.MarkUp(markUp, _options.UtcNow())),
+            MarkNodeLost markLost => OnNode(markLost.Metadata["$correlationId"], nameof(MarkNodeLost), n => n.MarkLost(markLost, _options.UtcNow())),
             ReportFacts reportFacts => Handle(reportFacts),
             _ => throw new Exception($"Received CloudRequest Type:'{cloudRequest.Type}' Source:'{cloudRequest.Source}' Schema:'{cloudRequest.DataSchema}' but I can't find an available handler for it")
         };
@@ -130,6 +130,18 @@ public class Worker
         return aggregate;
     }
 
+    /// <summary>A decision of the market's process manager on an order. An order the store does not hold (deleted since): nothing.</summary>
+    private IAggregate OnOrder(string orderId, string command, Action<Ordering> decide)
+    {
+        if (TryGet<Ordering>(orderId) is not { } aggregate)
+        {
+            _logger.LogInformation("{Command} for an unknown order — ignored", command);
+            return NoOp();
+        }
+        decide(aggregate);
+        return aggregate;
+    }
+
     // ── Nodes (Hosting) ───────────────────────────────────────────────────────
 
     private IAggregate Handle(RegisterNode command)
@@ -152,44 +164,36 @@ public class Worker
         return aggregate;
     }
 
-    /// <summary>A report from a node that is not registered, or holds no key, records nothing and is not heard.</summary>
-    private IAggregate Handle(ReportReadings command)
+    /// <summary>A decision of the market's process manager on a node. A node the store does not hold: nothing.</summary>
+    private IAggregate OnNode(string nodeId, string command, Action<Hosting> decide)
     {
-        var aggregate = TryGet<Hosting>(command.Metadata["$correlationId"]);
-        if (aggregate is null)
+        if (TryGet<Hosting>(nodeId) is not { } aggregate)
         {
-            _logger.LogInformation("ReportReadings from an unknown node — ignored");
+            _logger.LogInformation("{Command} for an unknown node — ignored", command);
             return NoOp();
         }
-        var now = _options.UtcNow();
-        if (aggregate.Report(command, _options.ReadingsRecordEvery, now)) _options.NodeHeard(aggregate.AggregateId, now);
+        decide(aggregate);
         return aggregate;
     }
 
     /// <summary>
     /// Each fact is recorded on its own order's stream, saved here, one by one: a redelivery after a crash between two saves records
     /// only the facts that were not (each is once per fact id). A fact names its order by data.order, data.job or correlationid,
-    /// and gets the node's name as its data.peer when it gives none. A fact naming the platform as its source records nothing.
+    /// and gets the node's name as its data.peer when it gives none; it is recorded only on an order placed on this node (the edge
+    /// opened the node's own door with its key). A fact naming the platform as its source records nothing.
     /// </summary>
     private IAggregate Handle(ReportFacts command)
     {
         var nodeId = command.Metadata["$correlationId"];
-        var node = TryGet<Hosting>(nodeId);
-        if (node is null || !node.HoldsKey)
-        {
-            _logger.LogInformation("ReportFacts from an unknown node, or one that holds no key — ignored");
-            return NoOp();
-        }
         var now = _options.UtcNow();
-        _options.NodeHeard(nodeId, now);
         foreach (var fact in (command.Facts ?? []).OfType<JsonObject>())
         {
-            var type = Placement.Text(fact, "type");
-            var factId = Placement.Text(fact, "id");
-            var source = Placement.Text(fact, "source");
+            var type = Facts.Text(fact, "type");
+            var factId = Facts.Text(fact, "id");
+            var source = Facts.Text(fact, "source");
             if (type is null || factId is null || source is null || source.StartsWith("io.windlet", StringComparison.OrdinalIgnoreCase)) continue;
             var data = fact["data"] as JsonObject;
-            var orderId = (data is null ? null : Placement.Text(data, "order") ?? Placement.Text(data, "job")) ?? Placement.Text(fact, "correlationid");
+            var orderId = (data is null ? null : Facts.Text(data, "order") ?? Facts.Text(data, "job")) ?? Facts.Text(fact, "correlationid");
             if (orderId is null || TryGet<Ordering>(orderId) is not { } ordering) continue;
             var told = (JsonObject)fact.DeepClone();
             if (told["data"] is JsonObject d && d["peer"] is null) d["peer"] = command.Node;

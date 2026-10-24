@@ -6,11 +6,12 @@ using Evento;
 namespace Domain.Aggregates;
 
 /// <summary>
-/// An order's life: queued → placed on a node's device by the market's clock → pulling → running (as its node tells it) → ended,
-/// by the node's own terminal fact or by the market (stopped before it was placed, a stop its node never confirmed, no node in
-/// time, its node lost). Stream key = the order's id. Every guard is a silent no-op: the edge refuses in words first, and a
-/// redelivery, a late fact or a fact about another node's order is not domain history. Only the id and the command handlers are
-/// public; the state is the events' business (the Synchroniser projects it, the clock's view folds it).
+/// An order's life: queued → placed on a node's device → pulling → running (as its node tells it) → ended, by the node's own
+/// terminal fact or by the market (stopped before it was placed, a stop its node never confirmed, no node in time, its node
+/// lost). What is due on a clock (a placement, a deadline, a grace) is a command of the market's process manager. Stream key =
+/// the order's id. Every guard is a silent no-op: the edge refuses in words first, and a redelivery, a late fact or a fact about
+/// another node's order is not domain history. Only the id and the command handlers are public; the state is the events'
+/// business (the Synchroniser projects it).
 /// </summary>
 public class Ordering : AggregateBase
 {
@@ -23,6 +24,19 @@ public class Ordering : AggregateBase
     public static readonly IReadOnlySet<string> FactTypes = new HashSet<string>(StringComparer.Ordinal)
         { "ImagePulling", "ImagePulled", "JobStarted", "JobFinished", "JobFailed", "JobStopped" };
 
+    /// <summary>Why the market fails an order: fail-job's Why.</summary>
+    public static class Why
+    {
+        public const string NodeLost = "node-lost";
+        public const string NoNodeInTime = "no-node-in-time";
+    }
+
+    /// <summary>The reasons the market's own decisions record.</summary>
+    public const string NodeLostReason = "the node that ran it was lost";
+    public const string NoNodeInTimeReason = "no node could take it before its deadline";
+    public const string PastDeadlineReason = "past its deadline_seconds";
+    public const string UnconfirmedSuffix = "; the node did not confirm in time";
+
     public const int ImageMaxLength = 512;
     private const int ReasonMaxLength = 500;
 
@@ -32,7 +46,8 @@ public class Ordering : AggregateBase
     private string _tenantId = string.Empty;
     private string _phase = string.Empty;
     private string? _nodeId;
-    private bool _stopping;
+    /// <summary>Why the node was asked to stop the order; null until it is.</summary>
+    private string? _stopping;
     private readonly HashSet<string> _factIds = new(StringComparer.Ordinal);
     private bool Exists => _id.Length > 0;
     private bool IsLive => Exists && _phase != Ended;
@@ -59,7 +74,7 @@ public class Ordering : AggregateBase
 
     private void Apply(JobPlacedV1 evt) => _nodeId = evt.NodeId;
 
-    private void Apply(JobStoppingV1 evt) => _stopping = true;
+    private void Apply(JobStoppingV1 evt) => _stopping = evt.Reason;
 
     private void Apply(NodeFactReportedV1 evt)
     {
@@ -97,50 +112,77 @@ public class Ordering : AggregateBase
             cmd.ComputeVersion, cmd.PricePerSecond, cmd.Currency, cmd.SenderId, cmd.SenderKind, now, cmd.Metadata));
     }
 
-    /// <summary>The clock places the order on a node's device. Only a live order not placed yet.</summary>
-    public void Place(string nodeId, string node, string nodeTenantId, string device, DateTime now)
+    /// <summary>
+    /// The process manager places the order on a node's device. Only a live order of this account not placed yet, on a node whose
+    /// id is the one its account and name make.
+    /// </summary>
+    public void Place(PlaceJob cmd, DateTime utcNow)
     {
-        if (!IsLive || Placed) return;
-        RaiseEvent(new JobPlacedV1(nodeId, node, nodeTenantId, device, now, Metadata()));
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!IsLive || Placed || !Ours(cmd.TenantId)) return;
+        if (string.IsNullOrWhiteSpace(cmd.NodeTenantId) || !NodeIds.NameShape.IsMatch(cmd.Node ?? string.Empty) || string.IsNullOrWhiteSpace(cmd.Device)) return;
+        if (!string.Equals(cmd.NodeId, NodeIds.Of(cmd.NodeTenantId, cmd.Node!), StringComparison.Ordinal)) return;
+        RaiseEvent(new JobPlacedV1(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata()));
     }
 
     /// <summary>
     /// The ordering account stops its order: not placed yet, it ends here and now; placed, its node is asked to stop it and the
     /// node's JobStopped ends it. Another account's order, an ended one, or one asked already: nothing. The ask is timed when
-    /// the market takes it, not when the edge sent it: the clock's grace runs from it, and a stop that waited in the queue
+    /// the market takes it, not when the edge sent it: the grace runs from it, and a stop that waited in the queue
     /// still leaves the node its whole grace.
     /// </summary>
     public void StopByClient(StopJob cmd, DateTime utcNow)
     {
         Ensure.NotNull(cmd, nameof(cmd));
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
-        if (!IsLive || !string.Equals(_tenantId, cmd.TenantId, StringComparison.Ordinal)) return;
+        if (!IsLive || !Ours(cmd.TenantId)) return;
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         if (!Placed)
             RaiseEvent(new JobStoppedV1("stopped by its client", now, cmd.Metadata));
-        else if (!_stopping)
+        else if (_stopping is null)
             RaiseEvent(new JobStoppingV1("stopped by its client", now > utcNow ? now : utcNow, cmd.Metadata));
     }
 
-    /// <summary>The clock asks the node to stop a placed order (past its deadline). Once.</summary>
-    public void AskToStop(string reason, DateTime now)
+    /// <summary>
+    /// The process manager asks the node to stop a placed order past its deadline. Once. Timed when the market takes it, as a
+    /// client's stop is: the grace runs from it.
+    /// </summary>
+    public void StopOverdue(StopOverdueJob cmd, DateTime utcNow)
     {
-        if (!IsLive || !Placed || _stopping) return;
-        RaiseEvent(new JobStoppingV1(Bounded(reason), now, Metadata()));
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!IsLive || !Placed || _stopping is not null || !Ours(cmd.TenantId)) return;
+        var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
+        RaiseEvent(new JobStoppingV1(PastDeadlineReason, now > utcNow ? now : utcNow, Metadata()));
     }
 
-    /// <summary>The market ends a live order as failed.</summary>
-    public void Fail(string reason, DateTime now)
+    /// <summary>
+    /// The process manager ends a live order as failed, for one of the market's reasons: its node lost (a placed order only), or
+    /// no node in time (one not placed yet). Any other reason, or one that does not fit the order: nothing.
+    /// </summary>
+    public void Fail(FailJob cmd, DateTime utcNow)
     {
-        if (!IsLive) return;
-        RaiseEvent(new JobFailedV1(Bounded(reason), now, Metadata()));
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!IsLive || !Ours(cmd.TenantId)) return;
+        var reason = cmd.Why switch
+        {
+            Why.NodeLost when Placed => NodeLostReason,
+            Why.NoNodeInTime when !Placed => NoNodeInTimeReason,
+            _ => null
+        };
+        if (reason is null) return;
+        RaiseEvent(new JobFailedV1(reason, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata()));
     }
 
-    /// <summary>The market ends a live order as stopped.</summary>
-    public void Stop(string reason, DateTime now)
+    /// <summary>The process manager ends an order whose node was asked to stop it and did not confirm within the grace.</summary>
+    public void EndUnconfirmedStop(EndUnconfirmedStop cmd, DateTime utcNow)
     {
-        if (!IsLive) return;
-        RaiseEvent(new JobStoppedV1(Bounded(reason), now, Metadata()));
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!IsLive || _stopping is null || !Ours(cmd.TenantId)) return;
+        RaiseEvent(new JobStoppedV1(Bounded(_stopping + UnconfirmedSuffix), CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata()));
     }
 
     /// <summary>
@@ -156,6 +198,8 @@ public class Ordering : AggregateBase
         var now = CommandTime.AppliesOf(metadata) ?? utcNow;
         RaiseEvent(new NodeFactReportedV1(nodeId, factId, factType, fact, now, new Dictionary<string, string>(metadata) { ["$correlationId"] = _id, ["tenant-id"] = _tenantId }));
     }
+
+    private bool Ours(string? tenantId) => string.Equals(_tenantId, tenantId, StringComparison.Ordinal);
 
     /// <summary>The metadata of a fact the market itself decides: the order's stream and its account.</summary>
     private Dictionary<string, string> Metadata() => new() { ["$correlationId"] = _id, ["tenant-id"] = _tenantId, ["source"] = "market" };

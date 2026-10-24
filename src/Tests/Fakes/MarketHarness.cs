@@ -6,8 +6,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Tests.Fakes;
 
 /// <summary>
-/// The market as the host wires it, in memory: the Worker and the clock writing through one observed repository into one view,
-/// the Worker telling the view when a node was heard, every payload validated against the catalogue. The time is the test's.
+/// The market as the host wires it, in memory: the Worker writing through one repository, every payload validated against the
+/// catalogue. What the market's process manager decides arrives as its commands, sent here like any other. The time is the test's.
 /// </summary>
 public sealed class MarketHarness
 {
@@ -19,25 +19,17 @@ public sealed class MarketHarness
     public static readonly DateTime Start = new(2026, 10, 24, 9, 0, 0, DateTimeKind.Utc);
 
     public InMemoryDomainRepository Store { get; } = new();
-    public MarketView View { get; } = new();
     public Worker Worker { get; }
-    public MarketClock Clock { get; }
     public DateTime Now { get; set; } = Start;
-    public ClockOptions Options { get; } = new() { NodeSilence = TimeSpan.FromSeconds(90), StopGrace = TimeSpan.FromSeconds(30), QueueWait = TimeSpan.FromSeconds(900) };
 
     public MarketHarness()
     {
-        var repository = new ObservedRepository(Store, View);
-        Worker = new Worker(repository, new WorkerOptions { UtcNow = () => Now, ReadingsRecordEvery = TimeSpan.FromSeconds(60), NodeHeard = View.Heard },
-            NullLogger.Instance, SchemaCatalogue.FromDirectory());
-        Clock = new MarketClock(repository, View, Options, Start, NullLogger.Instance);
+        Worker = new Worker(Store, new WorkerOptions { UtcNow = () => Now }, NullLogger.Instance, SchemaCatalogue.FromDirectory());
     }
 
     /// <summary>Sends a sample through the Worker, at the harness's time (the CloudEvent's time is the edge's stamp, the command's $applies).</summary>
     public void Send(string sample, Dictionary<string, dynamic?>? edits = null) =>
         Worker.Process(Helpers.BuildCloudRequest($"./PayloadSamples/{sample}.json", edits ?? [], Now));
-
-    public void Tick() => Clock.Tick(Now);
 
     public void Advance(TimeSpan by) => Now += by;
 
@@ -45,18 +37,22 @@ public sealed class MarketHarness
     public List<Event> OrderEvents => Stream(OrderId);
     public List<Event> NodeEvents => Stream(NodeId);
 
-    /// <summary>A node registered on the host's account that has reported its one device, gpu-0 (24 GiB, CUDA 12.6), free.</summary>
+    /// <summary>A node registered on the host's account, heard by the process manager: up.</summary>
     public void NodeUp()
     {
         Send("register-node");
-        Send("report-readings");
+        Send("mark-node-up");
     }
 
-    /// <summary>The sample order (24 GiB, CUDA 12.4 or newer, 600 s), queued and placed on the node by a tick.</summary>
+    /// <summary>The process manager places the sample order (or another) on the node's gpu-0.</summary>
+    public void Place(string orderId = OrderId, string device = "gpu-0") =>
+        Send("place-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = orderId, ["NodeId"] = NodeId, ["Device"] = device });
+
+    /// <summary>The sample order, queued and placed on the node.</summary>
     public void OrderPlaced()
     {
         Send("run-job");
-        Tick();
+        Place();
     }
 
     /// <summary>A fact the node tells about the sample order.</summary>

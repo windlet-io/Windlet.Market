@@ -1,0 +1,13 @@
+{
+  "id": "d3000000-0000-4000-8000-000000000002",
+  "time": "2026-10-24T10:01:00.000Z",
+  "type": "FailJob",
+  "source": "market",
+  "dataSchema": "fail-job/1.0",
+  "dataContentType": "application/json",
+  "data": {
+    "CorrelationId": "5b0c6a7e-1d2f-4e3a-9b8c-7d6e5f4a3b2c",
+    "TenantId": "acct-ada",
+    "Why": "no-node-in-time"
+  }
+}

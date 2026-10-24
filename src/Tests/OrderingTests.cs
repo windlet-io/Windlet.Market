@@ -5,11 +5,13 @@ using Tests.Fakes;
 namespace Tests;
 
 /// <summary>
-/// An order through the Worker and the clock with the in-memory repository: taken, placed, told by its node, stopped, ended.
-/// Assertions read the EVENTS the repository stored and the behaviour a following command shows.
+/// An order through the Worker with the in-memory repository: taken, placed, told by its node, stopped, ended, each of the market's
+/// own decisions a command of its process manager. Assertions read the EVENTS the repository stored and the behaviour a following
+/// command shows.
 /// </summary>
 public class OrderingTests
 {
+    private const string Second = "6c1d7b8f-2e3a-4f4b-8c9d-8e7f6a5b4c3d";
     private MarketHarness _market = null!;
 
     [SetUp]
@@ -43,7 +45,7 @@ public class OrderingTests
     }
 
     [Test]
-    public void The_clock_places_an_order_on_a_free_device_that_meets_its_floors_on_a_node_of_another_account()
+    public void An_order_is_placed_where_the_process_manager_places_it_on_a_node_of_another_account()
     {
         _market.NodeUp();
         _market.OrderPlaced();
@@ -51,57 +53,62 @@ public class OrderingTests
         var placed = _market.OrderEvents.OfType<JobPlacedV1>().Single();
         Assert.That((placed.NodeId, placed.Node, placed.NodeTenantId, placed.Device),
             Is.EqualTo((MarketHarness.NodeId, MarketHarness.NodeName, MarketHarness.Host, "gpu-0")));
+        Assert.That(placed.PlacedAt, Is.EqualTo(_market.Now));
         Assert.That(placed.Metadata["tenant-id"], Is.EqualTo(MarketHarness.Orderer), "the order's stream stays the ordering account's");
     }
 
     [Test]
-    public void A_device_runs_one_order_at_a_time_and_the_next_waits_for_it()
+    public void An_order_is_placed_once_and_never_by_another_account_or_on_a_node_its_id_does_not_name()
+    {
+        _market.Send("run-job");
+        _market.Send("place-job", new Dictionary<string, dynamic?> { ["NodeId"] = MarketHarness.NodeId, ["TenantId"] = "acct-eve" });
+        _market.Send("place-job", new Dictionary<string, dynamic?> { ["NodeId"] = Domain.Services.NodeIds.Of("acct-other", MarketHarness.NodeName) });
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>(), Is.Empty, "another account's order, and an id that is not lab-a's");
+
+        _market.Place();
+        _market.Place(device: "gpu-1");
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Single().Device, Is.EqualTo("gpu-0"), "a redelivery or a second placement adds nothing");
+    }
+
+    [Test]
+    public void A_placement_of_an_unknown_or_ended_order_records_nothing()
+    {
+        _market.Place();
+        Assert.That(_market.Store.EventStore, Is.Empty);
+
+        _market.Send("run-job");
+        _market.Send("stop-job");
+        _market.Place();
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>(), Is.Empty, "an ended order is never placed");
+    }
+
+    [Test]
+    public void An_order_no_node_took_fails_with_its_reason_but_not_once_placed()
+    {
+        _market.Send("run-job");
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost" });
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>(), Is.Empty, "not placed: no node of its was lost");
+
+        _market.Send("fail-job");
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason, Is.EqualTo("no node could take it before its deadline"));
+
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        _market.Place(Second);
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        Assert.That(_market.Stream(Second).OfType<JobFailedV1>(), Is.Empty, "a node took it");
+    }
+
+    [Test]
+    public void An_order_on_a_lost_node_fails_once_with_its_reason()
     {
         _market.NodeUp();
         _market.OrderPlaced();
-        const string second = "6c1d7b8f-2e3a-4f4b-8c9d-8e7f6a5b4c3d";
-        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = second });
-        _market.Tick();
-        Assert.That(_market.Stream(second).OfType<JobPlacedV1>(), Is.Empty, "gpu-0 runs the first");
-
-        _market.Fact("JobFinished", "f-end", new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId, ["exit_code"] = 0 });
-        _market.Tick();
-        Assert.That(_market.Stream(second).OfType<JobPlacedV1>().Single().Device, Is.EqualTo("gpu-0"), "free again once the first ended");
-    }
-
-    [Test]
-    public void A_device_that_misses_a_floor_or_is_busy_takes_nothing()
-    {
-        _market.Send("register-node");
-        var small = new JsonArray(Device("gpu-0", 8L << 30, "12.6", "free"), Device("gpu-1", 24L << 30, "11.8", "free"), Device("gpu-2", 24L << 30, "12.6", "busy"));
-        _market.Send("report-readings", new Dictionary<string, dynamic?> { ["Devices"] = small });
-        _market.OrderPlaced();
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>(), Is.Empty, "too small, CUDA too old, busy");
-    }
-
-    [Test]
-    public void With_no_node_an_order_waits_for_its_deadline_and_then_fails_with_its_reason()
-    {
-        _market.Send("run-job");
-        _market.Advance(TimeSpan.FromSeconds(599));
-        _market.Tick();
-        Assert.That(_market.OrderEvents, Has.Count.EqualTo(1), "it waits: nothing pretends to run it");
-
-        _market.Advance(TimeSpan.FromSeconds(1));
-        _market.Tick();
-        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason, Is.EqualTo("no node could take it before its deadline"));
-    }
-
-    [Test]
-    public void An_order_that_names_no_deadline_waits_the_markets_queue_bound()
-    {
-        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DeadlineSeconds"] = null });
-        _market.Advance(_market.Options.QueueWait - TimeSpan.FromSeconds(1));
-        _market.Tick();
-        Assert.That(_market.OrderEvents.OfType<JobFailedV1>(), Is.Empty);
-        _market.Advance(TimeSpan.FromSeconds(1));
-        _market.Tick();
-        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().ToList(), Has.Count.EqualTo(1));
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost" });
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost" });
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost", ["TenantId"] = "acct-eve" });
+        var failed = _market.OrderEvents.OfType<JobFailedV1>().Single();
+        Assert.That(failed.Reason, Is.EqualTo("the node that ran it was lost"));
+        Assert.That((failed.Metadata["$correlationId"], failed.Metadata["tenant-id"]), Is.EqualTo((MarketHarness.OrderId, MarketHarness.Orderer)));
     }
 
     [Test]
@@ -134,7 +141,7 @@ public class OrderingTests
         _market.Fact("JobStarted", "f-early");
         Assert.That(_market.OrderEvents.OfType<NodeFactReportedV1>(), Is.Empty, "not placed yet");
 
-        _market.Tick();
+        _market.Place();
         _market.Send("register-node", new Dictionary<string, dynamic?> { ["Name"] = "lab-b", ["KeyHash"] = new string('2', 64) });
         _market.Send("report-facts", new Dictionary<string, dynamic?>
         {
@@ -164,9 +171,6 @@ public class OrderingTests
         _market.Send("run-job");
         _market.Send("stop-job");
         Assert.That(_market.OrderEvents.OfType<JobStoppedV1>().Single().Reason, Is.EqualTo("stopped by its client"));
-        _market.NodeUp();
-        _market.Tick();
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>(), Is.Empty, "an ended order is never placed");
     }
 
     [Test]
@@ -180,36 +184,34 @@ public class OrderingTests
 
         _market.Fact("JobStopped", "f-stop");
         _market.Advance(TimeSpan.FromSeconds(60));
-        _market.Tick();
+        _market.Send("end-unconfirmed-stop");
         Assert.That(_market.OrderEvents.OfType<JobStoppedV1>(), Is.Empty, "the node's own word ended it");
     }
 
     [Test]
-    public void A_stop_that_waited_in_the_queue_gives_the_node_its_whole_grace_from_when_the_market_took_it()
+    public void A_stop_that_waited_in_the_queue_is_timed_when_the_market_took_it()
     {
         _market.NodeUp();
         _market.OrderPlaced();
         _market.Advance(TimeSpan.FromSeconds(60));
         _market.Worker.Process(Helpers.BuildCloudRequest("./PayloadSamples/stop-job.json", [], _market.Now.AddSeconds(-60)));
-        Assert.That(_market.OrderEvents.OfType<JobStoppingV1>().Single().AskedAt, Is.EqualTo(_market.Now), "the edge sent it a minute ago");
-
-        _market.Send("report-readings");
-        _market.Tick();
-        Assert.That(_market.OrderEvents.OfType<JobStoppedV1>(), Is.Empty, "the node has not had its grace yet");
+        Assert.That(_market.OrderEvents.OfType<JobStoppingV1>().Single().AskedAt, Is.EqualTo(_market.Now), "the edge sent it a minute ago: the grace runs from now");
     }
 
     [Test]
-    public void A_stop_its_node_never_confirms_is_ended_by_the_market_after_the_grace()
+    public void A_stop_its_node_never_confirms_is_ended_by_the_market_with_why_it_was_asked()
     {
         _market.NodeUp();
         _market.OrderPlaced();
+        _market.Send("end-unconfirmed-stop");
+        Assert.That(_market.OrderEvents.OfType<JobStoppedV1>(), Is.Empty, "never asked to stop");
+
         _market.Send("stop-job");
-        _market.Advance(TimeSpan.FromSeconds(30));
-        _market.Send("report-readings");
-        _market.Tick();
-        Assert.That(_market.OrderEvents.OfType<JobStoppedV1>(), Is.Empty, "within the grace");
-        _market.Advance(TimeSpan.FromSeconds(1));
-        _market.Tick();
+        _market.Send("end-unconfirmed-stop", new Dictionary<string, dynamic?> { ["TenantId"] = "acct-eve" });
+        Assert.That(_market.OrderEvents.OfType<JobStoppedV1>(), Is.Empty, "another account's");
+        _market.Advance(TimeSpan.FromSeconds(31));
+        _market.Send("end-unconfirmed-stop");
+        _market.Send("end-unconfirmed-stop");
         Assert.That(_market.OrderEvents.OfType<JobStoppedV1>().Single().Reason, Is.EqualTo("stopped by its client; the node did not confirm in time"));
     }
 
@@ -223,24 +225,22 @@ public class OrderingTests
     }
 
     [Test]
-    public void A_job_running_past_its_deadline_is_asked_to_stop()
+    public void A_job_past_its_deadline_is_asked_to_stop_once_and_only_when_placed()
     {
-        _market.NodeUp();
-        _market.OrderPlaced();
-        _market.Fact("JobStarted", "f-start");
-        _market.Advance(TimeSpan.FromSeconds(600));
-        _market.Send("report-readings");
-        _market.Tick();
-        Assert.That(_market.OrderEvents.OfType<JobStoppingV1>(), Is.Empty, "at its deadline, not past it");
-        _market.Advance(TimeSpan.FromSeconds(1));
-        _market.Send("report-readings");
-        _market.Tick();
-        Assert.That(_market.OrderEvents.OfType<JobStoppingV1>().Single().Reason, Is.EqualTo("past its deadline_seconds"));
-    }
+        _market.Send("run-job");
+        _market.Send("stop-overdue-job");
+        Assert.That(_market.OrderEvents.OfType<JobStoppingV1>(), Is.Empty, "not placed");
 
-    internal static JsonObject Device(string id, long totalBytes, string cuda, string availability) => new()
-    {
-        ["id"] = id, ["name"] = "card", ["memory"] = new JsonObject { ["total_bytes"] = totalBytes, ["free_bytes"] = totalBytes },
-        ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = cuda }), ["availability"] = new JsonObject { ["state"] = availability }
-    };
+        _market.Place();
+        _market.Fact("JobStarted", "f-start");
+        _market.Send("stop-overdue-job");
+        _market.Send("stop-overdue-job");
+        _market.Send("stop-job");
+        var stopping = _market.OrderEvents.OfType<JobStoppingV1>().Single();
+        Assert.That((stopping.Reason, stopping.AskedAt), Is.EqualTo(("past its deadline_seconds", _market.Now)));
+        Assert.That(stopping.Metadata["tenant-id"], Is.EqualTo(MarketHarness.Orderer));
+
+        _market.Send("end-unconfirmed-stop");
+        Assert.That(_market.OrderEvents.OfType<JobStoppedV1>().Single().Reason, Is.EqualTo("past its deadline_seconds; the node did not confirm in time"));
+    }
 }
