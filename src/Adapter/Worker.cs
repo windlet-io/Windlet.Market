@@ -190,18 +190,14 @@ public class Worker
     /// <summary>
     /// Each fact is recorded on its own order's stream, saved here, one by one: a redelivery after a crash between two saves records
     /// only the facts that were not (each is once per fact id). A fact names its order by data.order, data.job or correlationid,
-    /// and gets the node's name as its data.peer when it gives none; it is recorded only on an order placed on this node, and only
-    /// while the node holds a key (the edge's door reads keys from an index that lags a revoke). A fact naming the platform as its
-    /// source records nothing.
+    /// and gets the node's name as its data.peer when it gives none; it is recorded only on an order placed on this node. The edge
+    /// opened the node's door with its key; a fact it took while its index still showed a key just revoked is still that node's
+    /// word on its own order, and is recorded: the node never sends a fact the platform took again, so refusing it here would
+    /// leave the order running for ever. A fact naming the platform as its source records nothing.
     /// </summary>
     private IAggregate Handle(ReportFacts command)
     {
         var nodeId = command.Metadata["$correlationId"];
-        if (TryGet<Hosting>(nodeId) is not { HoldsKey: true })
-        {
-            _logger.LogInformation("ReportFacts from an unknown node, or one that holds no key — ignored");
-            return NoOp();
-        }
         var now = _options.UtcNow();
         foreach (var fact in (command.Facts ?? []).OfType<JsonObject>())
         {

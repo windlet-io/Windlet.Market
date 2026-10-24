@@ -79,9 +79,6 @@ public class Hosting : AggregateBase
         RaiseEvent(new NodeKeyRevokedV1(CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, cmd.Metadata));
     }
 
-    /// <summary>Registered and holding a key: what the node reports is its word.</summary>
-    public bool HoldsKey => Exists && _keyHash is not null;
-
     /// <summary>The process manager heard the node: it is up. Only a node that holds a key and is not up already.</summary>
     public void MarkUp(MarkNodeUp cmd, DateTime utcNow)
     {
