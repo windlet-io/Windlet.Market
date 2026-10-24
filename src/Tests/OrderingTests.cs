@@ -185,6 +185,20 @@ public class OrderingTests
     }
 
     [Test]
+    public void A_stop_that_waited_in_the_queue_gives_the_node_its_whole_grace_from_when_the_market_took_it()
+    {
+        _market.NodeUp();
+        _market.OrderPlaced();
+        _market.Advance(TimeSpan.FromSeconds(60));
+        _market.Worker.Process(Helpers.BuildCloudRequest("./PayloadSamples/stop-job.json", [], _market.Now.AddSeconds(-60)));
+        Assert.That(_market.OrderEvents.OfType<JobStoppingV1>().Single().AskedAt, Is.EqualTo(_market.Now), "the edge sent it a minute ago");
+
+        _market.Send("report-readings");
+        _market.Tick();
+        Assert.That(_market.OrderEvents.OfType<JobStoppedV1>(), Is.Empty, "the node has not had its grace yet");
+    }
+
+    [Test]
     public void A_stop_its_node_never_confirms_is_ended_by_the_market_after_the_grace()
     {
         _market.NodeUp();

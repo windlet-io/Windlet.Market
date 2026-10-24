@@ -105,6 +105,20 @@ public class HostingTests
     }
 
     [Test]
+    public void An_order_still_live_on_a_node_already_lost_fails_on_the_next_tick()
+    {
+        _market.NodeUp();
+        _market.OrderPlaced();
+        var hosting = _market.Store.GetById<Domain.Aggregates.Hosting>(MarketHarness.NodeId);
+        hosting.MarkLost(_market.Now);
+        new Adapter.ObservedRepository(_market.Store, _market.View).Save(hosting);
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>(), Is.Empty, "the node was saved lost, its order not yet: a store hiccup, a restart");
+
+        _market.Tick();
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason, Is.EqualTo("the node that ran it was lost"));
+    }
+
+    [Test]
     public void A_node_whose_stream_was_deleted_leaves_the_view_once_the_clock_would_decide_on_it_and_its_order_still_fails()
     {
         _market.NodeUp();

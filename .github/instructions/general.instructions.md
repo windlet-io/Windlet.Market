@@ -30,7 +30,8 @@ repository's own that it holds every change to, and what its reviewer reads with
 - Credentials are hashed at rest and never on a stream in clear. No secret in any file of the repository: the host
   reads the environment, and `appsettings.Development.json` holds only local placeholders.
 - A message is dead-lettered only when the message is at fault (a schema refusal, an unknown command); a host that cannot
-  run its own code stops and leaves the message queued (`HostFault`).
+  run its own code, or whose store does not answer (`StoreUnavailableException`, mapped from KurrentDB by `StoreFaults`),
+  stops and leaves the message queued (`HostFault`); the clock waits for the store and looks again on the next tick.
 
 ## Build
 

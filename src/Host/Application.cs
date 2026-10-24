@@ -61,7 +61,7 @@ public class Application : IHostedService
         }
 
         var client = SharedKurrentDbClient.BuildClient(_settings);
-        var repository = new ObservedRepository(new DeletedAsNotFound(new EventStoreDomainRepository(_settings.EventCategory, client)), _view);
+        var repository = new ObservedRepository(new StoreFaults(new EventStoreDomainRepository(_settings.EventCategory, client)), _view);
         await RebuildAsync(client, _connectionCts.Token);
         var now = DateTime.UtcNow;
         _worker = new Worker(repository,
@@ -200,6 +200,10 @@ public class Application : IHostedService
                 try
                 {
                     lock (_gate) _clock!.Tick(DateTime.UtcNow);
+                }
+                catch (Exception ex) when (StoreUnavailableException.In(ex))
+                {
+                    _logger.LogWarning(ex.GetBaseException(), "The store did not answer the market's tick; the next tick looks again");
                 }
                 catch (Exception ex) when (HostFault.Is(ex))
                 {

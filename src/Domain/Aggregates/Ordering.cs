@@ -106,7 +106,9 @@ public class Ordering : AggregateBase
 
     /// <summary>
     /// The ordering account stops its order: not placed yet, it ends here and now; placed, its node is asked to stop it and the
-    /// node's JobStopped ends it. Another account's order, an ended one, or one asked already: nothing.
+    /// node's JobStopped ends it. Another account's order, an ended one, or one asked already: nothing. The ask is timed when
+    /// the market takes it, not when the edge sent it: the clock's grace runs from it, and a stop that waited in the queue
+    /// still leaves the node its whole grace.
     /// </summary>
     public void StopByClient(StopJob cmd, DateTime utcNow)
     {
@@ -117,7 +119,7 @@ public class Ordering : AggregateBase
         if (!Placed)
             RaiseEvent(new JobStoppedV1("stopped by its client", now, cmd.Metadata));
         else if (!_stopping)
-            RaiseEvent(new JobStoppingV1("stopped by its client", now, cmd.Metadata));
+            RaiseEvent(new JobStoppingV1("stopped by its client", now > utcNow ? now : utcNow, cmd.Metadata));
     }
 
     /// <summary>The clock asks the node to stop a placed order (past its deadline). Once.</summary>

@@ -38,6 +38,10 @@ public class HostFaultTests
     }
 
     [Test]
+    public void A_Store_That_Does_Not_Answer_Is_A_Host_Fault_And_The_Command_Stays_Queued() =>
+        Assert.That(HostFault.Is(new InvalidOperationException("save failed", new StoreUnavailableException("KurrentDB did not answer", new TimeoutException()))), Is.True);
+
+    [Test]
     public void A_Message_At_Fault_Is_Not_A_Host_Fault()
     {
         Assert.Multiple(() =>

@@ -52,9 +52,11 @@ public sealed class MarketClock(IDomainRepository repository, MarketView view, C
                 Save(hosting);
             }
             logger.LogInformation("Node {Node} of {Tenant} lost: silent past {Bound}", node.Name, node.TenantId, options.NodeSilence);
-            foreach (var order in view.Orders.Where(o => o.IsLive && o.NodeId == node.Id).ToList())
-                Change(order.Id, o => o.Fail(NodeLost, now));
         }
+        // Keyed on what is live, not on the moment a node is lost: an order the tick that lost its node could not fail (a store
+        // hiccup, a restart between the two saves) fails on the next one.
+        foreach (var order in view.Orders.Where(o => o.IsLive && o.NodeId is { } id && view.Node(id)?.State != Hosting.Up).ToList())
+            Change(order.Id, o => o.Fail(NodeLost, now));
     }
 
     private void PlaceQueued(DateTime now)
