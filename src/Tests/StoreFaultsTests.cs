@@ -26,6 +26,12 @@ public class StoreFaultsTests
         return Assert.Catch(() => repository.GetById<Ordering>("5b0c6a7e-1d2f-4e3a-9b8c-7d6e5f4a3b2c"))!;
     }
 
+    private static Exception ThrownSaving(Exception fault)
+    {
+        var repository = new StoreFaults(new Throwing(fault));
+        return Assert.Catch(() => repository.Save(new Ordering()))!;
+    }
+
     [TestCase(StatusCode.Unavailable)]
     [TestCase(StatusCode.DeadlineExceeded)]
     [TestCase(StatusCode.Internal)]
@@ -50,11 +56,19 @@ public class StoreFaultsTests
     }
 
     [Test]
-    public void A_typed_answer_of_the_store_is_not_a_host_fault_though_it_wraps_an_RpcException()
+    public void A_write_to_a_deleted_stream_is_answered_as_deleted_not_as_an_aggregate_not_there_nor_an_outage()
+    {
+        var deleted = new KurrentDB.Client.StreamDeletedException("WindletMarket-Hosting-x", new RpcException(new Status(StatusCode.FailedPrecondition, "stream-deleted")));
+        var thrown = ThrownSaving(new AggregateException(deleted));
+        Assert.That((thrown is AggregateNotFoundException, HostFault.Is(thrown)), Is.EqualTo((false, false)), "no replay lands it: the command goes to the DLQ with KurrentDB's reason");
+    }
+
+    [Test]
+    public void Credentials_the_store_refuses_are_the_hosts_fault_and_the_command_stays_queued()
     {
         var denied = new KurrentDB.Client.AccessDeniedException("denied", new RpcException(new Status(StatusCode.PermissionDenied, "denied")));
-        var thrown = Thrown(new AggregateException(denied));
-        Assert.That((thrown is StoreUnavailableException, HostFault.Is(thrown)), Is.EqualTo((false, false)), "restarting answers it the same: the message goes to the DLQ");
+        Assert.That(HostFault.Is(Thrown(new AggregateException(denied))), Is.True);
+        Assert.That(HostFault.Is(ThrownSaving(new KurrentDB.Client.NotAuthenticatedException("bad credentials", new RpcException(new Status(StatusCode.Unauthenticated, "no"))))), Is.True);
     }
 
     [Test]
