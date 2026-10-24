@@ -27,6 +27,8 @@ public class Application : IHostedService
     private MarketClock? _clock;
     private readonly MarketView _view = new();
     private readonly object _gate = new();
+    /// <summary>Set on a HostFault: no prefetched message is handled after it, so none overtakes the one left queued.</summary>
+    private volatile bool _faulted;
     private readonly ILogger<Application> _logger;
     /// <summary>The command catalogue shipped beside the binaries: every payload is validated against it before it is mapped.</summary>
     private readonly SchemaCatalogue _schemas = SchemaCatalogue.FromDirectory();
@@ -117,6 +119,9 @@ public class Application : IHostedService
             _consumer = new AsyncEventingBasicConsumer(_channel);
             _consumer.ReceivedAsync += async (model, ea) =>
             {
+                // After a HostFault the host is stopping: a prefetched message stays unacknowledged and goes back to the queue in
+                // its place, behind the one that faulted (a stop-job never handled before the run-job it stops).
+                if (_faulted) return;
                 _logger.LogInformation("Received message with delivery tag: {DeliveryTag} from queue: {Queue}", ea.DeliveryTag, _settings.QueueName);
                 var message = default(CloudEventRequest);
                 try
@@ -136,6 +141,7 @@ public class Application : IHostedService
                     // stop — the broker re-queues it when the connection closes and the restarted host handles it.
                     // Dead-lettered, it would be lost: a dead-lettered message is never replayed.
                     _logger.LogError(ex.GetBaseException(), "Host fault while processing a message — stopping the host; the message stays queued");
+                    _faulted = true;
                     Environment.ExitCode = 1;
                     _lifetime?.StopApplication();
                 }
@@ -199,15 +205,15 @@ public class Application : IHostedService
             {
                 try
                 {
+                    if (_faulted) return;
                     lock (_gate) _clock!.Tick(DateTime.UtcNow);
-                }
-                catch (Exception ex) when (StoreUnavailableException.In(ex))
-                {
-                    _logger.LogWarning(ex.GetBaseException(), "The store did not answer the market's tick; the next tick looks again");
                 }
                 catch (Exception ex) when (HostFault.Is(ex))
                 {
+                    // The store included: an append it committed but did not confirm would leave the view behind the store, so the
+                    // restarted host rebuilds the view from the store instead of deciding on a stale one.
                     _logger.LogError(ex.GetBaseException(), "Host fault in the market's clock — stopping the host");
+                    _faulted = true;
                     Environment.ExitCode = 1;
                     _lifetime?.StopApplication();
                     return;

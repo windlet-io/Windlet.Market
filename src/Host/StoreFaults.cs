@@ -39,13 +39,16 @@ public sealed class StoreFaults(IDomainRepository inner) : IDomainRepository
         }
     }
 
-    /// <summary>KurrentDB unreachable, without a leader, or past its deadline, anywhere in what was thrown.</summary>
+    /// <summary>
+    /// KurrentDB unreachable, without a leader, past its deadline, or any gRPC failure of the call (a restart mid-call surfaces as
+    /// Internal or Cancelled), anywhere in what was thrown. A command's own fault is KurrentDB's typed exception, never a bare one.
+    /// </summary>
     public static bool Unanswered(Exception? exception)
     {
         for (var ex = exception; ex is not null; ex = ex.InnerException)
         {
             if (ex is DiscoveryException or NotLeaderException or TimeoutException) return true;
-            if (ex is RpcException { StatusCode: StatusCode.Unavailable or StatusCode.DeadlineExceeded }) return true;
+            if (ex is RpcException) return true;
             if (ex is AggregateException aggregate && aggregate.InnerExceptions.Any(Unanswered)) return true;
         }
         return false;
