@@ -41,6 +41,23 @@ public class StoreFaultsTests
     public void A_timeout_is_a_host_fault() => Assert.That(HostFault.Is(Thrown(new TimeoutException())), Is.True);
 
     [Test]
+    public void A_deleted_stream_is_an_aggregate_not_there_though_KurrentDB_wraps_its_RpcException_in_it()
+    {
+        var deleted = new KurrentDB.Client.StreamDeletedException("WindletMarket-Ordering-x", new RpcException(new Status(StatusCode.FailedPrecondition, "stream-deleted")));
+        var thrown = Thrown(new AggregateException(deleted));
+        Assert.That(thrown, Is.TypeOf<AggregateNotFoundException>(), "the clock forgets it: no restart loop on a tombstone");
+        Assert.That(HostFault.Is(thrown), Is.False);
+    }
+
+    [Test]
+    public void A_typed_answer_of_the_store_is_not_a_host_fault_though_it_wraps_an_RpcException()
+    {
+        var denied = new KurrentDB.Client.AccessDeniedException("denied", new RpcException(new Status(StatusCode.PermissionDenied, "denied")));
+        var thrown = Thrown(new AggregateException(denied));
+        Assert.That((thrown is StoreUnavailableException, HostFault.Is(thrown)), Is.EqualTo((false, false)), "restarting answers it the same: the message goes to the DLQ");
+    }
+
+    [Test]
     public void A_fault_of_the_command_is_not_one()
     {
         var thrown = Thrown(new InvalidOperationException("the aggregate refused"));

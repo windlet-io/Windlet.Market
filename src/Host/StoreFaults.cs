@@ -29,7 +29,7 @@ public sealed class StoreFaults(IDomainRepository inner) : IDomainRepository
         {
             return call();
         }
-        catch (Exception ex) when (ex.GetBaseException() is StreamDeletedException)
+        catch (Exception ex) when (Find<StreamDeletedException>(ex))
         {
             throw new AggregateNotFoundException($"the stream of {id} was deleted");
         }
@@ -41,15 +41,28 @@ public sealed class StoreFaults(IDomainRepository inner) : IDomainRepository
 
     /// <summary>
     /// KurrentDB unreachable, without a leader, past its deadline, or any gRPC failure of the call (a restart mid-call surfaces as
-    /// Internal or Cancelled), anywhere in what was thrown. A command's own fault is KurrentDB's typed exception, never a bare one.
+    /// Internal or Cancelled), anywhere in what was thrown. KurrentDB answers about the stream or the append with a typed exception
+    /// that wraps its RpcException (deleted, not found, wrong version, too large, denied): that is an answer, and the search stops.
     /// </summary>
     public static bool Unanswered(Exception? exception)
     {
         for (var ex = exception; ex is not null; ex = ex.InnerException)
         {
+            if (ex is StreamDeletedException or StreamNotFoundException or WrongExpectedVersionException
+                or MaximumAppendSizeExceededException or AccessDeniedException) return false;
             if (ex is DiscoveryException or NotLeaderException or TimeoutException) return true;
             if (ex is RpcException) return true;
             if (ex is AggregateException aggregate && aggregate.InnerExceptions.Any(Unanswered)) return true;
+        }
+        return false;
+    }
+
+    private static bool Find<T>(Exception? exception) where T : Exception
+    {
+        for (var ex = exception; ex is not null; ex = ex.InnerException)
+        {
+            if (ex is T) return true;
+            if (ex is AggregateException aggregate && aggregate.InnerExceptions.Any(Find<T>)) return true;
         }
         return false;
     }

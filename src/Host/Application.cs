@@ -119,9 +119,6 @@ public class Application : IHostedService
             _consumer = new AsyncEventingBasicConsumer(_channel);
             _consumer.ReceivedAsync += async (model, ea) =>
             {
-                // After a HostFault the host is stopping: a prefetched message stays unacknowledged and goes back to the queue in
-                // its place, behind the one that faulted (a stop-job never handled before the run-job it stops).
-                if (_faulted) return;
                 _logger.LogInformation("Received message with delivery tag: {DeliveryTag} from queue: {Queue}", ea.DeliveryTag, _settings.QueueName);
                 var message = default(CloudEventRequest);
                 try
@@ -129,7 +126,9 @@ public class Application : IHostedService
                     var body = ea.Body.ToArray();
                     message = JsonSerializer.Deserialize<CloudEventRequest>(Encoding.UTF8.GetString(body))
                         ?? throw new ArgumentException("The message is not a CloudEvent.");
-                    lock (_gate) _worker.Process(message);
+                    // After a HostFault the host is stopping: a prefetched message stays unacknowledged and goes back to the queue
+                    // in its place, behind the one that faulted (a stop-job never handled before the run-job it stops).
+                    if (!Guarded(() => _worker.Process(message))) return;
                     _logger.LogInformation("Processed message from '{Queue}' queue: {Id}", _settings.QueueName, message.Id);
 
                     // Acknowledge only if processing succeeds
@@ -205,8 +204,7 @@ public class Application : IHostedService
             {
                 try
                 {
-                    if (_faulted) return;
-                    lock (_gate) _clock!.Tick(DateTime.UtcNow);
+                    if (!Guarded(() => _clock!.Tick(DateTime.UtcNow))) return;
                 }
                 catch (Exception ex) when (HostFault.Is(ex))
                 {
@@ -225,6 +223,28 @@ public class Application : IHostedService
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    /// <summary>
+    /// Runs one piece of the market's work under the gate the consumer and the clock share, unless a HostFault came first; a
+    /// HostFault is marked before the gate is released, so neither the next message nor the next tick decides after it.
+    /// </summary>
+    private bool Guarded(Action work)
+    {
+        lock (_gate)
+        {
+            if (_faulted) return false;
+            try
+            {
+                work();
+                return true;
+            }
+            catch (Exception ex) when (HostFault.Is(ex))
+            {
+                _faulted = true;
+                throw;
+            }
+        }
     }
 
     public async Task StopAsync(CancellationToken token)
