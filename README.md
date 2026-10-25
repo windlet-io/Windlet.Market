@@ -11,7 +11,7 @@ them to Windlet.Telemetry.
 
 | Command | Sent by | Produces |
 | --- | --- | --- |
-| `run-job` | the account (person or agent); the edge writes the size's floors and price from its menu, and the sender | `JobQueuedV1` |
+| `run-job` | the account (person or agent); the edge writes the size's floors (its host memory one when the size has one) and price from its menu, and the sender | `JobQueuedV1`, or `JobQueuedV2` when the size has a host memory floor |
 | `stop-job` | the account | `JobStoppedV1` (not placed yet) or `JobStoppingV1` (placed: its node is asked) |
 | `register-node` | the person, signed in; the edge mints the node's key and sends its hash | `NodeRegisteredV1`, or `NodeKeyReplacedV1` for a name registered again |
 | `revoke-node-key` | the person, signed in | `NodeKeyRevokedV1` |

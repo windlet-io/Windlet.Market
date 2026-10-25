@@ -37,6 +37,28 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_order_whose_size_has_a_host_memory_floor_is_taken_on_the_second_version_with_it_and_placed_as_any()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["HostMemoryBytes"] = 68719476736L });
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["HostMemoryBytes"] = 68719476736L });
+
+        var queued = _market.OrderEvents.Single() as JobQueuedV2;
+        Assert.That(queued, Is.Not.Null, "a redelivery adds nothing");
+        Assert.Multiple(() =>
+        {
+            Assert.That((queued!.TenantId, queued.Size, queued.Image, queued.Args), Is.EqualTo((MarketHarness.Orderer, "gpu-24g", "ghcr.io/example/train:1.2", (IList<string>)["--epochs", "3"])));
+            Assert.That((queued.MemoryBytes, queued.ComputeApi, queued.ComputeVersion, queued.HostMemoryBytes), Is.EqualTo((25769803776L, "cuda", "12.4", (long?)68719476736L)));
+            Assert.That((queued.DeadlineSeconds, queued.PricePerSecond, queued.Currency, queued.SenderId, queued.SenderKind), Is.EqualTo(((int?)600, 0.0004m, "EUR", "acct-ada", "agent")));
+            Assert.That((queued.QueuedAt, queued.Metadata["tenant-id"]), Is.EqualTo((MarketHarness.Start, MarketHarness.Orderer)));
+        });
+
+        _market.NodeUp();
+        _market.Place();
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Single().Device, Is.EqualTo("gpu-0"));
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV1>(), Is.Empty, "an order with no host floor is queued on the first version, as before");
+    }
+
+    [Test]
     public void A_redelivered_order_adds_nothing()
     {
         _market.Send("run-job");

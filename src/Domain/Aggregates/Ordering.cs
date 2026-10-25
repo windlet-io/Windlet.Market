@@ -56,6 +56,7 @@ public class Ordering : AggregateBase
     public Ordering()
     {
         RegisterTransition<JobQueuedV1>(Apply);
+        RegisterTransition<JobQueuedV2>(Apply);
         RegisterTransition<JobPlacedV1>(Apply);
         RegisterTransition<JobStoppingV1>(Apply);
         RegisterTransition<NodeFactReportedV1>(Apply);
@@ -66,6 +67,13 @@ public class Ordering : AggregateBase
     public static Ordering Create() => new();
 
     private void Apply(JobQueuedV1 evt)
+    {
+        _id = evt.Metadata["$correlationId"];
+        _tenantId = evt.TenantId;
+        _phase = Queued;
+    }
+
+    private void Apply(JobQueuedV2 evt)
     {
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
@@ -105,11 +113,15 @@ public class Ordering : AggregateBase
         if (string.IsNullOrWhiteSpace(cmd.TenantId) || !NodeIds.NameShape.IsMatch(cmd.Size ?? string.Empty)) return;
         var image = InputText.Sanitise(cmd.Image, ImageMaxLength);
         if (image is null || string.IsNullOrWhiteSpace(cmd.ComputeApi) || string.IsNullOrWhiteSpace(cmd.Currency)) return;
-        if (cmd.MemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0) return;
+        if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
-        RaiseEvent(new JobQueuedV1(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-            cmd.ComputeVersion, cmd.PricePerSecond, cmd.Currency, cmd.SenderId, cmd.SenderKind, now, cmd.Metadata));
+        if (cmd.HostMemoryBytes is { } host)
+            RaiseEvent(new JobQueuedV2(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
+                cmd.ComputeVersion, host, cmd.PricePerSecond, cmd.Currency, cmd.SenderId, cmd.SenderKind, now, cmd.Metadata));
+        else
+            RaiseEvent(new JobQueuedV1(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
+                cmd.ComputeVersion, cmd.PricePerSecond, cmd.Currency, cmd.SenderId, cmd.SenderKind, now, cmd.Metadata));
     }
 
     /// <summary>

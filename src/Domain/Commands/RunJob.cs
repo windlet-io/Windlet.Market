@@ -4,7 +4,7 @@ namespace Domain.Commands;
 
 /// <summary>
 /// An account orders a workload by size. The edge validated the size against its menu and wrote the size's floors and its
-/// price here after validation (MemoryBytes, ComputeApi, ComputeVersion, PricePerSecond, Currency), with who sent it: the
+/// price here after validation (MemoryBytes, ComputeApi, ComputeVersion, HostMemoryBytes, PricePerSecond, Currency), with who sent it: the
 /// market places and bills by what the order carries, never by a menu of its own.
 /// </summary>
 public class RunJob : Command
@@ -19,6 +19,8 @@ public class RunJob : Command
     public long MemoryBytes { get; set; }
     public string ComputeApi { get; set; } = string.Empty;
     public string? ComputeVersion { get; set; }
+    /// <summary>The size's floor on the host memory a node gives the job; null when the size has none.</summary>
+    public long? HostMemoryBytes { get; set; }
     public decimal PricePerSecond { get; set; }
     public string Currency { get; set; } = string.Empty;
     public string? SenderId { get; set; }

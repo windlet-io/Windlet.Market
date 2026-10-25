@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RunJob",
-  "description": "Takes an order by size: the container image to run, its arguments, and the size's floors and price, which the edge wrote from its menu after validating the size (the market keeps no menu of its own). The market's process manager places it on a free device of a node that is up, holds a key and meets the floors; with none, the order waits for its DeadlineSeconds (or the market's queue bound) and then fails with its reason. Produces: JobQueuedV1, then JobPlacedV1.",
+  "description": "Takes an order by size: the container image to run, its arguments, and the size's floors and price, which the edge wrote from its menu after validating the size (the market keeps no menu of its own). The market's process manager places it on a free device of a node that is up, holds a key and meets the floors; with none, the order waits for its DeadlineSeconds (or the market's queue bound) and then fails with its reason. A node that does not give the job HostMemoryBytes of host memory is never chosen for it. Produces: JobQueuedV1 (JobQueuedV2 when HostMemoryBytes is set), then JobPlacedV1.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, minted by the client: the correlation of every fact about it." },
@@ -13,6 +13,7 @@
     "MemoryBytes": { "type": "integer", "minimum": 0, "description": "The size's floor on a device's memory, written by the edge from its menu." },
     "ComputeApi": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 32, "description": "The compute API the size needs (cuda, rocm…), written by the edge." },
     "ComputeVersion": { "type": ["string", "null"], "maxLength": 32, "description": "The compute API's version the size needs, or newer; null takes any." },
+    "HostMemoryBytes": { "type": ["integer", "null"], "minimum": 0, "description": "The size's floor on the host memory a node gives the job, written by the edge from its menu; null when the size has none." },
     "PricePerSecond": { "type": "number", "minimum": 0, "description": "The receipt's price per second, fixed now, written by the edge." },
     "Currency": { "type": "string", "pattern": "^[A-Z]{3}$(?!\\n)", "description": "The receipt's currency (ISO 4217)." },
     "SenderId": { "type": ["string", "null"], "maxLength": 128, "description": "Who placed it, as the edge read the credential." },
