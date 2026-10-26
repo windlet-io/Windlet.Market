@@ -90,12 +90,136 @@ public class HostingTests
         Assert.That(_market.NodeEvents.OfType<NodeStateChangedV1>().Single().State, Is.EqualTo("up"));
     }
 
+    private static readonly string OtherToken = new('4', 64);
+
+    private void Onboarded()
+    {
+        _market.Send("onboard-node");
+        _market.Send("claim-onboarding");
+    }
+
+    [Test]
+    public void A_node_is_onboarded_with_its_tokens_hash_and_claimed_once_with_the_hash_of_the_key_its_machine_made()
+    {
+        _market.Send("onboard-node");
+        _market.Send("claim-onboarding");
+        _market.Send("claim-onboarding");
+        _market.Send("claim-onboarding", new Dictionary<string, dynamic?> { ["KeyHash"] = NewKey });
+
+        Assert.That(_market.NodeEvents.Select(e => e.GetType().Name), Is.EqualTo(new[] { nameof(NodeOnboardingStartedV1), nameof(NodeOnboardedV1) }), "a token works once");
+        var started = (NodeOnboardingStartedV1)_market.NodeEvents[0];
+        Assert.That((started.TenantId, started.Name, started.TokenHash, started.ExpiresAt, started.StartedAt),
+            Is.EqualTo((MarketHarness.Host, "lab-a", new string('3', 64), new DateTime(2026, 10, 24, 10, 0, 0, DateTimeKind.Utc), _market.Now)));
+        Assert.That(started.Metadata["$correlationId"], Is.EqualTo(MarketHarness.NodeId));
+        Assert.That(((NodeOnboardedV1)_market.NodeEvents[1]).KeyHash, Is.EqualTo(new string('1', 64)));
+
+        _market.Send("mark-node-up");
+        Assert.That(_market.NodeEvents.OfType<NodeStateChangedV1>().Single().State, Is.EqualTo("up"), "the key it made opens it");
+    }
+
+    [Test]
+    public void A_claim_with_another_token_or_past_the_expiry_onboards_nothing()
+    {
+        _market.Send("onboard-node");
+        _market.Send("claim-onboarding", new Dictionary<string, dynamic?> { ["TokenHash"] = OtherToken });
+        _market.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
+        _market.Send("claim-onboarding");
+        Assert.That(_market.NodeEvents.OfType<NodeOnboardedV1>(), Is.Empty);
+        _market.Send("mark-node-up");
+        Assert.That(_market.NodeEvents.OfType<NodeStateChangedV1>(), Is.Empty, "a node onboarding holds no key");
+    }
+
+    [Test]
+    public void Onboarding_again_while_onboarding_replaces_the_token_and_the_old_one_stops_working()
+    {
+        _market.Send("onboard-node");
+        _market.Send("onboard-node");
+        _market.Send("onboard-node", new Dictionary<string, dynamic?> { ["TokenHash"] = OtherToken, ["ExpiresAt"] = "2026-10-24T11:00:00.000Z" });
+        _market.Send("claim-onboarding");
+        Assert.That(_market.NodeEvents.OfType<NodeOnboardedV1>(), Is.Empty, "the token replaced");
+        _market.Send("claim-onboarding", new Dictionary<string, dynamic?> { ["TokenHash"] = OtherToken });
+        Assert.That(_market.NodeEvents.Select(e => e.GetType().Name),
+            Is.EqualTo(new[] { nameof(NodeOnboardingStartedV1), nameof(NodeOnboardingStartedV1), nameof(NodeOnboardedV1) }), "the same token again is a redelivery");
+    }
+
+    [Test]
+    public void A_node_past_onboarding_or_registered_on_an_account_is_never_onboarded_and_a_token_already_expired_starts_nothing()
+    {
+        Onboarded();
+        _market.Send("onboard-node", new Dictionary<string, dynamic?> { ["TokenHash"] = OtherToken });
+        Assert.That(_market.NodeEvents.OfType<NodeOnboardingStartedV1>().ToList(), Has.Count.EqualTo(1));
+
+        var registered = new MarketHarness();
+        registered.Send("register-node");
+        registered.Send("onboard-node");
+        Assert.That(registered.NodeEvents.Select(e => e.GetType().Name), Is.EqualTo(new[] { nameof(NodeRegisteredV1) }));
+
+        var late = new MarketHarness();
+        late.Send("onboard-node", new Dictionary<string, dynamic?> { ["ExpiresAt"] = "2026-10-24T09:00:00.000Z" });
+        Assert.That(late.Store.EventStore, Is.Empty);
+    }
+
+    [Test]
+    public void An_onboarded_node_is_opened_closed_and_opened_again_and_a_registration_never_keys_it()
+    {
+        _market.Send("open-node");
+        Assert.That(_market.Store.EventStore, Is.Empty, "no node, nothing to open");
+        _market.Send("onboard-node");
+        _market.Send("open-node");
+        Assert.That(_market.NodeEvents.OfType<NodeOpenedV1>(), Is.Empty, "a node onboarding is not opened");
+
+        _market.Send("claim-onboarding");
+        _market.Send("open-node");
+        _market.Send("open-node");
+        _market.Send("close-node");
+        _market.Send("close-node");
+        _market.Send("open-node");
+        _market.Send("register-node", new Dictionary<string, dynamic?> { ["KeyHash"] = NewKey });
+        Assert.That(_market.NodeEvents.Skip(2).Select(e => e.GetType().Name),
+            Is.EqualTo(new[] { nameof(NodeOpenedV1), nameof(NodeClosedV1), nameof(NodeOpenedV1) }));
+    }
+
+    [Test]
+    public void A_node_registered_on_an_account_is_closed_and_reopened_and_still_takes_a_new_key()
+    {
+        _market.Send("register-node");
+        _market.Send("close-node");
+        _market.Send("open-node");
+        _market.Send("register-node", new Dictionary<string, dynamic?> { ["KeyHash"] = NewKey });
+        Assert.That(_market.NodeEvents.Select(e => e.GetType().Name),
+            Is.EqualTo(new[] { nameof(NodeRegisteredV1), nameof(NodeClosedV1), nameof(NodeOpenedV1), nameof(NodeKeyReplacedV1) }));
+    }
+
+    [Test]
+    public void A_retired_node_holds_no_key_and_nothing_brings_it_back()
+    {
+        Onboarded();
+        _market.Send("open-node");
+        _market.Send("retire-node");
+        _market.Send("retire-node");
+        _market.Send("open-node");
+        _market.Send("mark-node-up");
+        _market.Send("onboard-node", new Dictionary<string, dynamic?> { ["TokenHash"] = OtherToken });
+        Assert.That(_market.NodeEvents.Select(e => e.GetType().Name),
+            Is.EqualTo(new[] { nameof(NodeOnboardingStartedV1), nameof(NodeOnboardedV1), nameof(NodeOpenedV1), nameof(NodeRetiredV1) }));
+
+        var registered = new MarketHarness();
+        registered.Send("register-node");
+        registered.Send("retire-node");
+        registered.Send("register-node", new Dictionary<string, dynamic?> { ["KeyHash"] = NewKey });
+        registered.Send("mark-node-up");
+        Assert.That(registered.NodeEvents.Select(e => e.GetType().Name), Is.EqualTo(new[] { nameof(NodeRegisteredV1), nameof(NodeRetiredV1) }));
+    }
+
     [Test]
     public void A_state_change_or_a_revoke_for_a_node_never_registered_records_nothing()
     {
         _market.Send("mark-node-up");
         _market.Send("mark-node-lost");
         _market.Send("revoke-node-key");
+        _market.Send("claim-onboarding");
+        _market.Send("close-node");
+        _market.Send("retire-node");
         _market.Fact("JobStarted", "f-x");
         Assert.That(_market.Store.EventStore, Is.Empty);
     }

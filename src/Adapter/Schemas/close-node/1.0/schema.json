@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CloseNode",
+  "description": "An administrator closes an open node to the market: no order is placed on it from now, and the ones running on it run to their end. Produces: NodeClosedV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's account: the fleet's, written by the edge." },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." }
+  },
+  "required": ["TenantId", "Node"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "admin"
+}

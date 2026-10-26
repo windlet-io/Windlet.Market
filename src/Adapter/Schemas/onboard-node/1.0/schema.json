@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OnboardNode",
+  "description": "An administrator starts onboarding a node on the fleet: the edge mints a one-time token, answers it once inside the machine's startup script, and sends its hash and expiry here. Sent again for a node still onboarding, the new token replaces the old one; a node onboarded, open, closed or retired: nothing. Produces: NodeOnboardingStartedV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's account: the fleet's, written by the edge." },
+    "Name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name: one word of lowercase letters, digits and hyphens, unique on the fleet." },
+    "TokenHash": { "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)", "description": "The one-time token's SHA-256 hash, written by the edge: never the token." },
+    "ExpiresAt": { "type": "string", "format": "date-time", "description": "When the token stops working, written by the edge." }
+  },
+  "required": ["TenantId", "Name", "TokenHash", "ExpiresAt"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "admin"
+}

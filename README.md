@@ -22,11 +22,19 @@ them to Windlet.Telemetry.
 | `end-unconfirmed-stop` | market-pm, for a stop its node did not confirm within the grace | `JobStoppedV1` |
 | `mark-node-up` | market-pm, for a node holding a key whose readings are recent | `NodeStateChangedV1` (up) |
 | `mark-node-lost` | market-pm, for a node that is up and silent past the bound | `NodeStateChangedV1` (lost) |
+| `onboard-node` | an administrator, on the fleet's account; the edge mints a one-time token, answers it once in the machine's startup script and sends its hash and expiry | `NodeOnboardingStartedV1`, again only while the node is onboarding (the new token replaces the old) |
+| `claim-onboarding` | the edge, when the machine brings the token and the hash of the key it made itself | `NodeOnboardedV1`, once, with the node's token before it expires |
+| `open-node` | an administrator, for an onboarded or closed node holding a key | `NodeOpenedV1` |
+| `close-node` | an administrator, for an open node or one registered on an account | `NodeClosedV1` |
+| `retire-node` | an administrator | `NodeRetiredV1`: its key opens nothing, and nothing brings it back |
 
 The process manager's commands are platform-scope (`x-scope: platform`): only the platform credential sends them, through
 Windlet.Api. Each carries what the decision needs and the market guards it on its own stream: an order placed once, failed
 for a reason that fits it (node-lost only once placed, no-node-in-time only before), asked to stop once, ended by the market
-only after it was asked; a node brought up only while it holds a key, lost only while up. The reasons the events record are the
+only after it was asked; a node brought up only while it holds a key, lost only while up. The administrator's commands are
+admin-scope: a node of the fleet goes onboarding, onboarded, open, closed (and open again), retired; it is keyed only by the
+claim of its onboarding, never by a registration. A node registered on an account has no such status until it is closed or
+retired, and is placed on while it holds a key. The reasons the events record are the
 market's (`Ordering`). `NodeReadingsReportedV1`, recorded before the readings left the stream, still replays and is never
 raised again.
 

@@ -1,0 +1,14 @@
+{
+  "id": "d2000000-0000-4000-8000-000000000102",
+  "time": "2026-10-24T09:00:00.000Z",
+  "type": "ClaimOnboarding",
+  "source": "market",
+  "dataSchema": "claim-onboarding/1.0",
+  "dataContentType": "application/json",
+  "data": {
+    "TenantId": "acct-host",
+    "Node": "lab-a",
+    "TokenHash": "3333333333333333333333333333333333333333333333333333333333333333",
+    "KeyHash": "1111111111111111111111111111111111111111111111111111111111111111"
+  }
+}

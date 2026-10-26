@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClaimOnboarding",
+  "description": "The machine claims its onboarding, sent by the edge when the machine brings its token and the hash of the key it made itself: only with the token of the node's onboarding, before it expires, once. Produces: NodeOnboardedV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's account: the fleet's, written by the edge." },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." },
+    "TokenHash": { "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)", "description": "The token's SHA-256 hash: never the token." },
+    "KeyHash": { "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)", "description": "The SHA-256 hash of the key the machine made itself: never the key." }
+  },
+  "required": ["TenantId", "Node", "TokenHash", "KeyHash"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "platform"
+}

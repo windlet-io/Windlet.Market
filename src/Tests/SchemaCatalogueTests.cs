@@ -31,7 +31,7 @@ public class SchemaCatalogueTests
         var schemas = SchemaFiles.Select(SchemaIdOf).Order().ToList();
         var mappers = MapperSchemaIds.Order().ToList();
         Assert.That(schemas, Is.EqualTo(mappers), "a command exists only when it has a schema, and a schema only for a command the Worker handles");
-        Assert.That(schemas, Has.Count.EqualTo(11));
+        Assert.That(schemas, Has.Count.EqualTo(16));
         Assert.That(SchemaCatalogue.FromDirectory().Ids.Order(), Is.EqualTo(schemas));
     }
 
@@ -71,8 +71,10 @@ public class SchemaCatalogueTests
                 Assert.That((byScope[person], bySender[person]), Is.EqualTo(("tenant", (string?)"person")), person);
             foreach (var account in new[] { "run-job/1.0", "stop-job/1.0" })
                 Assert.That((byScope[account], bySender[account]), Is.EqualTo(("tenant", (string?)null)), account);
-            foreach (var platform in new[] { "place-job/1.0", "fail-job/1.0", "stop-overdue-job/1.0", "end-unconfirmed-stop/1.0", "mark-node-up/1.0", "mark-node-lost/1.0" })
+            foreach (var platform in new[] { "place-job/1.0", "fail-job/1.0", "stop-overdue-job/1.0", "end-unconfirmed-stop/1.0", "mark-node-up/1.0", "mark-node-lost/1.0", "claim-onboarding/1.0" })
                 Assert.That((byScope[platform], bySender[platform]), Is.EqualTo(("platform", (string?)null)), platform);
+            foreach (var admin in new[] { "onboard-node/1.0", "open-node/1.0", "close-node/1.0", "retire-node/1.0" })
+                Assert.That((byScope[admin], bySender[admin]), Is.EqualTo(("admin", (string?)null)), admin);
             foreach (var node in new[] { "report-facts/1.0" })
                 Assert.That((byScope[node], bySender[node]), Is.EqualTo(("node", (string?)null)), node);
         });
@@ -83,7 +85,7 @@ public class SchemaCatalogueTests
     {
         var catalogue = SchemaCatalogue.FromDirectory();
         var samples = Directory.EnumerateFiles(SamplesRoot, "*.json").ToList();
-        Assert.That(samples, Has.Count.EqualTo(11));
+        Assert.That(samples, Has.Count.EqualTo(16));
         Assert.Multiple(() =>
         {
             foreach (var sample in samples)
