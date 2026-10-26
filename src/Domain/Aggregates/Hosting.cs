@@ -32,6 +32,8 @@ public class Hosting : AggregateBase
     /// <summary>Where the node is on the market: null for a node registered on an account, placed on while it holds a key.</summary>
     private string? _status;
     private string? _tokenHash;
+    /// <summary>Every onboarding token the node was given: a redelivered onboard-node never brings back a token replaced.</summary>
+    private readonly HashSet<string> _tokensHeld = new(StringComparer.Ordinal);
     private DateTime _tokenExpiresAt;
     /// <summary>A node of the fleet: its key is only ever the one its machine made at onboarding, never a registration's.</summary>
     private bool _onboarded;
@@ -80,6 +82,7 @@ public class Hosting : AggregateBase
         _onboarded = true;
         _status = Onboarding;
         _tokenHash = evt.TokenHash;
+        _tokensHeld.Add(evt.TokenHash);
         _tokenExpiresAt = evt.ExpiresAt;
     }
 
@@ -120,7 +123,7 @@ public class Hosting : AggregateBase
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (string.IsNullOrWhiteSpace(cmd.TenantId) || !NodeIds.NameShape.IsMatch(cmd.Name ?? string.Empty)) return;
         if (!CommandTime.IsSha256Hex(cmd.TokenHash)) return;
-        if (Exists && (!string.Equals(_id, nodeId, StringComparison.Ordinal) || _status != Onboarding || cmd.TokenHash == _tokenHash)) return;
+        if (Exists && (!string.Equals(_id, nodeId, StringComparison.Ordinal) || _status != Onboarding || _tokensHeld.Contains(cmd.TokenHash))) return;
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         var expiresAt = cmd.ExpiresAt.ToUniversalTime();
         if (expiresAt <= now) return;

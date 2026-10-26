@@ -135,11 +135,12 @@ public class HostingTests
         _market.Send("onboard-node");
         _market.Send("onboard-node");
         _market.Send("onboard-node", new Dictionary<string, dynamic?> { ["TokenHash"] = OtherToken, ["ExpiresAt"] = "2026-10-24T11:00:00.000Z" });
+        _market.Send("onboard-node");
         _market.Send("claim-onboarding");
         Assert.That(_market.NodeEvents.OfType<NodeOnboardedV1>(), Is.Empty, "the token replaced");
         _market.Send("claim-onboarding", new Dictionary<string, dynamic?> { ["TokenHash"] = OtherToken });
         Assert.That(_market.NodeEvents.Select(e => e.GetType().Name),
-            Is.EqualTo(new[] { nameof(NodeOnboardingStartedV1), nameof(NodeOnboardingStartedV1), nameof(NodeOnboardedV1) }), "the same token again is a redelivery");
+            Is.EqualTo(new[] { nameof(NodeOnboardingStartedV1), nameof(NodeOnboardingStartedV1), nameof(NodeOnboardedV1) }), "a token the node was given, sent again, is a redelivery, the replaced one too");
     }
 
     [Test]
