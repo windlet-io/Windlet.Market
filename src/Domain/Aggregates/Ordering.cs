@@ -116,12 +116,15 @@ public class Ordering : AggregateBase
         if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
+        // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
+        var senderId = cmd.Metadata.TryGetValue("sender-id", out var sid) ? sid : null;
+        var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
         if (cmd.HostMemoryBytes is { } host)
             RaiseEvent(new JobQueuedV2(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-                cmd.ComputeVersion, host, cmd.PricePerSecond, cmd.Currency, cmd.SenderId, cmd.SenderKind, now, cmd.Metadata));
+                cmd.ComputeVersion, host, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
         else
             RaiseEvent(new JobQueuedV1(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-                cmd.ComputeVersion, cmd.PricePerSecond, cmd.Currency, cmd.SenderId, cmd.SenderKind, now, cmd.Metadata));
+                cmd.ComputeVersion, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
     }
 
     /// <summary>
@@ -135,7 +138,7 @@ public class Ordering : AggregateBase
         if (!IsLive || Placed || !Ours(cmd.TenantId)) return;
         if (string.IsNullOrWhiteSpace(cmd.NodeTenantId) || !NodeIds.NameShape.IsMatch(cmd.Node ?? string.Empty) || string.IsNullOrWhiteSpace(cmd.Device)) return;
         if (!string.Equals(cmd.NodeId, NodeIds.Of(cmd.NodeTenantId, cmd.Node!), StringComparison.Ordinal)) return;
-        RaiseEvent(new JobPlacedV1(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata()));
+        RaiseEvent(new JobPlacedV1(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
     }
 
     /// <summary>
@@ -166,7 +169,7 @@ public class Ordering : AggregateBase
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (!IsLive || !Placed || _stopping is not null || !Ours(cmd.TenantId)) return;
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
-        RaiseEvent(new JobStoppingV1(PastDeadlineReason, now > utcNow ? now : utcNow, Metadata()));
+        RaiseEvent(new JobStoppingV1(PastDeadlineReason, now > utcNow ? now : utcNow, Metadata(cmd.Metadata)));
     }
 
     /// <summary>
@@ -185,7 +188,7 @@ public class Ordering : AggregateBase
             _ => null
         };
         if (reason is null) return;
-        RaiseEvent(new JobFailedV1(reason, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata()));
+        RaiseEvent(new JobFailedV1(reason, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
     }
 
     /// <summary>The process manager ends an order whose node was asked to stop it and did not confirm within the grace.</summary>
@@ -194,7 +197,7 @@ public class Ordering : AggregateBase
         Ensure.NotNull(cmd, nameof(cmd));
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (!IsLive || _stopping is null || !Ours(cmd.TenantId)) return;
-        RaiseEvent(new JobStoppedV1(Bounded(_stopping + UnconfirmedSuffix), CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata()));
+        RaiseEvent(new JobStoppedV1(Bounded(_stopping + UnconfirmedSuffix), CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
     }
 
     /// <summary>
@@ -213,8 +216,19 @@ public class Ordering : AggregateBase
 
     private bool Ours(string? tenantId) => string.Equals(_tenantId, tenantId, StringComparison.Ordinal);
 
-    /// <summary>The metadata of a fact the market itself decides: the order's stream and its account.</summary>
-    private Dictionary<string, string> Metadata() => new() { ["$correlationId"] = _id, ["tenant-id"] = _tenantId, ["source"] = "market" };
+    /// <summary>
+    /// The metadata of a fact the market decides on the process manager's command: the order's stream and its account, never the
+    /// command's own, and the command's sender (spec#149), so the fact still says who caused it.
+    /// </summary>
+    private Dictionary<string, string> Metadata(IDictionary<string, string> command)
+    {
+        var metadata = new Dictionary<string, string> { ["$correlationId"] = _id, ["tenant-id"] = _tenantId, ["source"] = "market" };
+        foreach (var key in SenderKeys)
+            if (command.TryGetValue(key, out var value)) metadata[key] = value;
+        return metadata;
+    }
+
+    private static readonly string[] SenderKeys = ["sender-id", "sender-kind"];
 
     private static string Bounded(string reason) => InputText.Sanitise(reason, ReasonMaxLength) ?? "ended by the market";
 }

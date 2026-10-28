@@ -23,7 +23,5 @@ public class RunJob : Command
     public long? HostMemoryBytes { get; set; }
     public decimal PricePerSecond { get; set; }
     public string Currency { get; set; } = string.Empty;
-    public string? SenderId { get; set; }
-    public string? SenderKind { get; set; }
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
 }

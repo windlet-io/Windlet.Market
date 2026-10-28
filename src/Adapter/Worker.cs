@@ -56,12 +56,16 @@ public class Worker
         if (!_deserializers.ContainsKey(cloudRequest.DataSchema.ToString()))
             throw new Exception($"I can't find a mapper for schema:'{cloudRequest.DataSchema}' source:'{cloudRequest.Source}'");
 
+        // Who sent it is the edge's, on every command and declared by no schema: lifted into the command's metadata (spec#149).
+        var sender = Sender.Lift(cloudRequest);
+
         // A payload the schema refuses is the MESSAGE's fault: refused by name, never mapped, dead-lettered by the consumer.
         if (_schemas?.Validate(cloudRequest.DataSchema.ToString(), cloudRequest.Data?.ToString() ?? "null") is { } refusal)
             throw new ArgumentException($"'{cloudRequest.DataSchema}' refused the payload of CloudRequest '{cloudRequest.Id}': {refusal}");
 
         var command = _deserializers[cloudRequest.DataSchema.ToString()](cloudRequest)
             ?? throw new Exception($"I received CloudRequest Type:'{cloudRequest.Type}' Source:'{cloudRequest.Source}' Schema:'{cloudRequest.DataSchema}' but I was unable to deserialize a Command out of it");
+        Sender.Record(command, sender);
 
         var aggregate = command switch
         {

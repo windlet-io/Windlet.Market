@@ -12,8 +12,15 @@ repository's own that it holds every change to, and what its reviewer reads with
 - A command exists only when it has a schema (`src/Adapter/Schemas/<command>/1.0/schema.json`, with `x-source: market`,
   `x-scope`, and `x-sender: person` where only the signed-in person sends it), a mapper, a handler in the Worker, a
   payload sample and a test. The edge validates and gates its own catalogue before the command is queued, and writes
-  what it alone knows after validation (an order's floors and price from its menu, who sent it, a node key's hash); the
+  what it alone knows after validation (an order's floors and price from its menu, a node key's hash); the
   Worker validates against this catalogue before it maps.
+- Who sent a command is its sender, declared by no schema and recorded in its events' metadata (an order's `JobQueued`
+  also keeps it as its own fields, as it did before spec#149): the edge writes `SenderId` and `SenderKind`
+  (person, agent, node, admin, system) on every command from the credential, and the Worker lifts them off the payload
+  before the schema reads it (`Adapter/Sender.cs`) into the command's metadata, so every event of that command carries
+  `sender-id` and `sender-kind` (behavioralstate/spec#149); a fact rebuilt for another stream's metadata copies them over.
+  A sender the edge never writes (another kind, an id that is no text of 1 to 256 characters, one without the other) is
+  refused by the field's name, as a schema refuses.
 - Every guard in an aggregate is a silent no-op: the edge refuses in words first, and what reaches the stream that
   cannot apply (a redelivery, a late fact, a fact about another node's order) is not domain history. A command's `time`
   is its `$applies`, the only clock a change is judged against, with the platform's clock as the fallback.

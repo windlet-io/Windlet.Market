@@ -15,9 +15,7 @@
     "ComputeVersion": { "type": ["string", "null"], "maxLength": 32, "description": "The compute API's version the size needs, or newer; null takes any." },
     "HostMemoryBytes": { "type": ["integer", "null"], "minimum": 0, "description": "The size's floor on the host memory a node gives the job, written by the edge from its menu; null when the size has none." },
     "PricePerSecond": { "type": "number", "minimum": 0, "description": "The receipt's price per second, fixed now, written by the edge." },
-    "Currency": { "type": "string", "pattern": "^[A-Z]{3}$(?!\\n)", "description": "The receipt's currency (ISO 4217)." },
-    "SenderId": { "type": ["string", "null"], "maxLength": 128, "description": "Who placed it, as the edge read the credential." },
-    "SenderKind": { "type": ["string", "null"], "enum": ["person", "agent", "system", null], "description": "person, agent or system." }
+    "Currency": { "type": "string", "pattern": "^[A-Z]{3}$(?!\\n)", "description": "The receipt's currency (ISO 4217)." }
   },
   "required": ["CorrelationId", "TenantId", "Size", "Image", "MemoryBytes", "ComputeApi", "PricePerSecond", "Currency"],
   "additionalProperties": false,
