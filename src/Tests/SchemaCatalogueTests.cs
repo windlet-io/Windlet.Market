@@ -170,4 +170,13 @@ public class SchemaCatalogueTests
         accounts.DataSchema = new Uri("onboard-individual/1.0", UriKind.RelativeOrAbsolute);
         Assert.That(Assert.Throws<Exception>(() => sut.Process(accounts))!.Message, Does.Contain("can't find a mapper"), "an account's command is Accounting's");
     }
+
+    [Test]
+    public void A_resolved_inputs_key_is_at_most_256_bytes()
+    {
+        var catalogue = SchemaCatalogue.FromDirectory();
+        string Payload(int length) => "{\"CorrelationId\":\"5b0c6a7e-1d2f-4e3a-9b8c-7d6e5f4a3b2c\",\"TenantId\":\"a\",\"Size\":\"s\",\"Image\":\"i\",\"MemoryBytes\":1,\"ComputeApi\":\"cuda\",\"PricePerSecond\":1,\"Currency\":\"EUR\",\"ResolvedInputs\":[{\"Key\":\"" + new string('a', length) + "\",\"Bytes\":1}]}";
+        Assert.That(catalogue.Validate("run-job/1.0", Payload(256)), Is.Null);
+        Assert.That(catalogue.Validate("run-job/1.0", Payload(257)), Is.Not.Null);
+    }
 }

@@ -22,7 +22,7 @@
       "items": {
         "type": "object",
         "properties": {
-          "Key": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "Key": { "type": "string", "minLength": 1, "maxLength": 256 },
           "Bytes": { "type": "integer", "minimum": 0 }
         },
         "required": ["Key", "Bytes"],
