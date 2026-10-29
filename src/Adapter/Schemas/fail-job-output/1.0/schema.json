@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FailJobOutput",
+  "description": "Records that an order's output was not stored, sent with the platform's credential by the edge (the node gave up, the store refused it) or by the market's process manager (past storage.output_seconds). Only for an order that told JobStarted and ended JobFinished or JobStopped whose output is pending, once; a repeat records nothing. Produces: OutputFailedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account." },
+    "Reason": {
+      "type": "string",
+      "enum": ["its output was larger than its disk", "its output was not uploaded within storage.output_seconds", "the store refused its output"],
+      "description": "Why the output was not stored."
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "Reason"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "platform"
+}

@@ -21,7 +21,16 @@ public class RunJob : Command
     public string? ComputeVersion { get; set; }
     /// <summary>The size's floor on the host memory a node gives the job; null when the size has none.</summary>
     public long? HostMemoryBytes { get; set; }
+    public long? DiskBytes { get; set; }
+    public List<string>? Inputs { get; set; }
+    public List<InputObject>? ResolvedInputs { get; set; }
     public decimal PricePerSecond { get; set; }
     public string Currency { get; set; } = string.Empty;
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
+}
+
+public class InputObject
+{
+    public string Key { get; set; } = string.Empty;
+    public long Bytes { get; set; }
 }

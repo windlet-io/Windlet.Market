@@ -22,22 +22,33 @@ public class Ordering : AggregateBase
 
     /// <summary>The facts a node tells about an order, best-peer's types.</summary>
     public static readonly IReadOnlySet<string> FactTypes = new HashSet<string>(StringComparer.Ordinal)
-        { "ImagePulling", "ImagePulled", "JobStarted", "JobFinished", "JobFailed", "JobStopped" };
+        { "ImagePulling", "ImagePulled", "InputsFetched", "JobStarted", "JobFinished", "JobFailed", "JobStopped" };
 
     /// <summary>Why the market fails an order: fail-job's Why.</summary>
     public static class Why
     {
         public const string NodeLost = "node-lost";
         public const string NoNodeInTime = "no-node-in-time";
+        public const string InputsNotFetched = "inputs-not-fetched";
     }
 
     /// <summary>The reasons the market's own decisions record.</summary>
     public const string NodeLostReason = "the node that ran it was lost";
     public const string NoNodeInTimeReason = "no node could take it before its deadline";
+    public const string InputsNotFetchedReason = "its inputs were not fetched within storage.input_seconds";
     public const string PastDeadlineReason = "past its deadline_seconds";
     public const string UnconfirmedSuffix = "; the node did not confirm in time";
 
+    public const string OutputPending = "pending";
+    public const string OutputStored = "stored";
+    public const string OutputFailed = "failed";
+    public const string OutputForgotten = "forgotten";
+
     public const int ImageMaxLength = 512;
+    public const int ListedFilesPerEvent = 100;
+    public const int MaxFiles = 1000;
+    public static readonly IReadOnlySet<string> OutputFailureReasons = new HashSet<string>(StringComparer.Ordinal)
+        { "its output was larger than its disk", "its output was not uploaded within storage.output_seconds", "the store refused its output" };
     private const int ReasonMaxLength = 500;
 
     private string _id = string.Empty;
@@ -48,6 +59,9 @@ public class Ordering : AggregateBase
     private string? _nodeId;
     /// <summary>Why the node was asked to stop the order; null until it is.</summary>
     private string? _stopping;
+    private long? _diskBytes;
+    private bool _started;
+    private string? _output;
     private readonly HashSet<string> _factIds = new(StringComparer.Ordinal);
     private bool Exists => _id.Length > 0;
     private bool IsLive => Exists && _phase != Ended;
@@ -57,7 +71,14 @@ public class Ordering : AggregateBase
     {
         RegisterTransition<JobQueuedV1>(Apply);
         RegisterTransition<JobQueuedV2>(Apply);
+        RegisterTransition<JobQueuedV3>(Apply);
+        RegisterTransition<InputsResolvedV1>(_ => { });
         RegisterTransition<JobPlacedV1>(Apply);
+        RegisterTransition<JobPlacedV2>(Apply);
+        RegisterTransition<OutputsStoredV1>(_ => _output = OutputStored);
+        RegisterTransition<OutputListedV1>(_ => { });
+        RegisterTransition<OutputFailedV1>(_ => _output = OutputFailed);
+        RegisterTransition<OutputForgottenV1>(_ => _output = OutputForgotten);
         RegisterTransition<JobStoppingV1>(Apply);
         RegisterTransition<NodeFactReportedV1>(Apply);
         RegisterTransition<JobFailedV1>(Apply);
@@ -80,19 +101,35 @@ public class Ordering : AggregateBase
         _phase = Queued;
     }
 
+    private void Apply(JobQueuedV3 evt)
+    {
+        _id = evt.Metadata["$correlationId"];
+        _tenantId = evt.TenantId;
+        _phase = Queued;
+        _diskBytes = evt.DiskBytes;
+    }
+
     private void Apply(JobPlacedV1 evt) => _nodeId = evt.NodeId;
+
+    private void Apply(JobPlacedV2 evt) => _nodeId = evt.NodeId;
 
     private void Apply(JobStoppingV1 evt) => _stopping = evt.Reason;
 
     private void Apply(NodeFactReportedV1 evt)
     {
         _factIds.Add(evt.FactId);
+        if (evt.FactType == "JobStarted") _started = true;
+        if (evt.FactType is "JobFinished" or "JobStopped" && _started) _output = OutputPending;
         _phase = PhaseAfter(_phase, evt.FactType);
     }
 
     private void Apply(JobFailedV1 evt) => _phase = Ended;
 
-    private void Apply(JobStoppedV1 evt) => _phase = Ended;
+    private void Apply(JobStoppedV1 evt)
+    {
+        if (_started) _output = OutputPending;
+        _phase = Ended;
+    }
 
     /// <summary>The phase a node's fact moves an order to: pulling from queued, running once started, ended by a terminal fact.</summary>
     public static string PhaseAfter(string phase, string factType) => factType switch
@@ -119,7 +156,14 @@ public class Ordering : AggregateBase
         // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
         var senderId = cmd.Metadata.TryGetValue("sender-id", out var sid) ? sid : null;
         var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
-        if (cmd.HostMemoryBytes is { } host)
+        if (cmd.DiskBytes is { } disk)
+        {
+            RaiseEvent(new JobQueuedV3(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
+                cmd.ComputeVersion, cmd.HostMemoryBytes, disk, cmd.Inputs ?? [], cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+            if (cmd.ResolvedInputs is { Count: > 0 } resolved)
+                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        }
+        else if (cmd.HostMemoryBytes is { } host)
             RaiseEvent(new JobQueuedV2(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
                 cmd.ComputeVersion, host, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
         else
@@ -138,7 +182,11 @@ public class Ordering : AggregateBase
         if (!IsLive || Placed || !Ours(cmd.TenantId)) return;
         if (string.IsNullOrWhiteSpace(cmd.NodeTenantId) || !NodeIds.NameShape.IsMatch(cmd.Node ?? string.Empty) || string.IsNullOrWhiteSpace(cmd.Device)) return;
         if (!string.Equals(cmd.NodeId, NodeIds.Of(cmd.NodeTenantId, cmd.Node!), StringComparison.Ordinal)) return;
-        RaiseEvent(new JobPlacedV1(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
+        var placedAt = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
+        if (_diskBytes is { } disk)
+            RaiseEvent(new JobPlacedV2(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, disk, placedAt, Metadata(cmd.Metadata)));
+        else
+            RaiseEvent(new JobPlacedV1(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, placedAt, Metadata(cmd.Metadata)));
     }
 
     /// <summary>
@@ -185,6 +233,7 @@ public class Ordering : AggregateBase
         {
             Why.NodeLost when Placed => NodeLostReason,
             Why.NoNodeInTime when !Placed => NoNodeInTimeReason,
+            Why.InputsNotFetched when Placed && !_started => InputsNotFetchedReason,
             _ => null
         };
         if (reason is null) return;
@@ -210,8 +259,38 @@ public class Ordering : AggregateBase
         Ensure.NotNull(metadata, nameof(metadata));
         if (!IsLive || !string.Equals(_nodeId, nodeId, StringComparison.Ordinal)) return;
         if (string.IsNullOrWhiteSpace(factId) || !FactTypes.Contains(factType) || _factIds.Contains(factId)) return;
+        if (factType == "InputsFetched" && _started) return;
         var now = CommandTime.AppliesOf(metadata) ?? utcNow;
         RaiseEvent(new NodeFactReportedV1(nodeId, factId, factType, fact, now, new Dictionary<string, string>(metadata) { ["$correlationId"] = _id, ["tenant-id"] = _tenantId }));
+    }
+
+    public void StoreOutput(StoreJobOutput cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (_output != OutputPending || !Ours(cmd.TenantId) || cmd.Bytes < 0 || cmd.Seconds < 0) return;
+        var files = (cmd.Files ?? []).Take(MaxFiles).Select(f => new OutputFile(f.Path, f.Bytes)).ToList();
+        var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
+        var metadata = Metadata(cmd.Metadata);
+        RaiseEvent(new OutputsStoredV1(cmd.Bytes, files.Take(ListedFilesPerEvent).ToList(), files.Count, cmd.FilesTruncated || files.Count > ListedFilesPerEvent, cmd.Seconds, now, metadata));
+        for (var from = ListedFilesPerEvent; from < files.Count; from += ListedFilesPerEvent)
+            RaiseEvent(new OutputListedV1(from, files.Skip(from).Take(ListedFilesPerEvent).ToList(), now, Metadata(cmd.Metadata)));
+    }
+
+    public void FailOutput(FailJobOutput cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (_output != OutputPending || !Ours(cmd.TenantId) || !OutputFailureReasons.Contains(cmd.Reason)) return;
+        RaiseEvent(new OutputFailedV1(cmd.Reason, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
+    }
+
+    public void ForgetOutput(ForgetJobOutput cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (_output != OutputStored || !Ours(cmd.TenantId)) return;
+        RaiseEvent(new OutputForgottenV1(CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
     }
 
     private bool Ours(string? tenantId) => string.Equals(_tenantId, tenantId, StringComparison.Ordinal);

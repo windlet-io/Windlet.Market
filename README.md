@@ -11,13 +11,16 @@ them to Windlet.Telemetry.
 
 | Command | Sent by | Produces |
 | --- | --- | --- |
-| `run-job` | the account (person or agent); the edge writes the size's floors (its host memory one when the size has one) and price from its menu, and the sender | `JobQueuedV1`, or `JobQueuedV2` when the size has a host memory floor |
+| `run-job` | the account (person or agent); the edge writes the size's floors (its host memory one when the size has one) and price from its menu, and the sender | `JobQueuedV1`, or `JobQueuedV2` when the size has a host memory floor, or `JobQueuedV3` when the edge writes the size's disk, with its `Inputs` as the renter named them and `InputsResolvedV1` holding the objects they expand to (key and bytes) |
 | `stop-job` | the account | `JobStoppedV1` (not placed yet) or `JobStoppingV1` (placed: its node is asked) |
 | `register-node` | the person, signed in; the edge mints the node's key and sends its hash | `NodeRegisteredV1`, or `NodeKeyReplacedV1` for a name registered again |
 | `revoke-node-key` | the person, signed in | `NodeKeyRevokedV1` |
-| `report-facts` | the node, with its key | `NodeFactReportedV1` on each order's stream |
-| `place-job` | market-pm, on a free device of a node that is up, holds a key and meets the order's floors | `JobPlacedV1` |
-| `fail-job` | market-pm: `node-lost` (its node is lost) or `no-node-in-time` (no node took it before its deadline) | `JobFailedV1` |
+| `report-facts` | the node, with its key (`InputsFetched` only while the order is placed and not started) | `NodeFactReportedV1` on each order's stream |
+| `store-job-output` | the platform credential, through the API, once it has completed the node's upload | `OutputsStoredV1` (the first 100 files) and an `OutputListedV1` for each further 100 |
+| `fail-job-output` | the platform credential, through the API or market-pm | `OutputFailedV1` with one of three reasons |
+| `forget-job-output` | the platform credential, through the API, once the archive is deleted | `OutputForgottenV1` |
+| `place-job` | market-pm, on a free device of a node that is up, holds a key and meets the order's floors | `JobPlacedV1`, or `JobPlacedV2` carrying the order's `disk_bytes` |
+| `fail-job` | market-pm: `node-lost` (its node is lost) or `no-node-in-time` (no node took it before its deadline) or `inputs-not-fetched` (placed, not started, past `storage.input_seconds`) | `JobFailedV1` |
 | `stop-overdue-job` | market-pm, for a job running past its `DeadlineSeconds` | `JobStoppingV1` |
 | `end-unconfirmed-stop` | market-pm, for a stop its node did not confirm within the grace | `JobStoppedV1` |
 | `mark-node-up` | market-pm, for a node holding a key whose readings are recent | `NodeStateChangedV1` (up) |
@@ -59,3 +62,5 @@ dotnet run --project src/Host
 
 The local gate builds and tests the solution in Release and ends in `GATE GREEN`. Run on this machine, the host uses the
 testbed's KurrentDB and RabbitMQ (`appsettings.Development.json`).
+
+An output is expected exactly when an order told `JobStarted` and then ended `JobFinished` or `JobStopped` (the node's, or the market's own stop of an unconfirmed one): it is pending from that end until `store-job-output` or `fail-job-output`, each accepted once; `forget-job-output` only for a stored one. An order ended `JobFailed`, or stopped before its start, has none.

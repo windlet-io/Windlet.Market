@@ -290,4 +290,149 @@ public class OrderingTests
         _market.Send("end-unconfirmed-stop");
         Assert.That(_market.OrderEvents.OfType<JobStoppedV1>().Single().Reason, Is.EqualTo("past its deadline_seconds; the node did not confirm in time"));
     }
+
+    private void Started()
+    {
+        _market.NodeUp();
+        _market.OrderPlaced();
+        _market.Fact("JobStarted", "f-start");
+    }
+
+    private void Ended(string type = "JobFinished") => _market.Fact(type, "f-end");
+
+    [Test]
+    public void An_order_with_a_disk_and_inputs_is_taken_on_the_third_version_and_its_inputs_are_resolved_once_and_it_is_placed_with_its_disk()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 107374182400L,
+            ["Inputs"] = new List<string> { "data/", "orders/6c1d7b8f-2e3a-4f4b-8c9d-8e7f6a5b4c3d/" },
+            ["ResolvedInputs"] = new List<object> { new Dictionary<string, object> { ["Key"] = "data/a.csv", ["Bytes"] = 10L } }
+        });
+        _market.NodeUp();
+        _market.Place();
+
+        var queued = _market.OrderEvents.OfType<JobQueuedV3>().Single();
+        Assert.That((queued.DiskBytes, queued.Inputs), Is.EqualTo((107374182400L, (IList<string>)["data/", "orders/6c1d7b8f-2e3a-4f4b-8c9d-8e7f6a5b4c3d/"])));
+        Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>().Single().Inputs, Is.EqualTo(new[] { new ResolvedInput("data/a.csv", 10) }));
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV2>().Single().DiskBytes, Is.EqualTo(107374182400L));
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>(), Is.Empty);
+    }
+
+    [Test]
+    public void An_order_with_no_inputs_resolves_none()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L });
+        Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>(), Is.Empty);
+    }
+
+    [Test]
+    public void The_fetch_is_a_fact_only_while_the_order_is_placed_and_not_started()
+    {
+        _market.NodeUp();
+        _market.Send("run-job");
+        _market.Fact("InputsFetched", "f-early", new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId, ["objects"] = 2, ["bytes"] = 20, ["seconds"] = 3 });
+        Assert.That(_market.OrderEvents.OfType<NodeFactReportedV1>(), Is.Empty, "not placed");
+
+        _market.Place();
+        _market.Fact("InputsFetched", "f-fetched", new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId, ["objects"] = 2, ["bytes"] = 20, ["seconds"] = 3 });
+        _market.Fact("JobStarted", "f-start");
+        _market.Fact("InputsFetched", "f-late", new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId, ["objects"] = 2, ["bytes"] = 20, ["seconds"] = 3 });
+        Assert.That(_market.OrderEvents.OfType<NodeFactReportedV1>().Select(f => f.FactId), Is.EqualTo(new[] { "f-fetched", "f-start" }));
+    }
+
+    [Test]
+    public void A_placed_order_not_started_fails_for_its_fetch_and_a_started_one_does_not()
+    {
+        _market.NodeUp();
+        _market.Send("run-job");
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "inputs-not-fetched" });
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>(), Is.Empty, "not placed");
+        _market.Place();
+        _market.Fact("JobStarted", "f-start");
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "inputs-not-fetched" });
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>(), Is.Empty, "started");
+
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        _market.Place(Second);
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second, ["Why"] = "inputs-not-fetched" });
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second, ["Why"] = "inputs-not-fetched" });
+        Assert.That(_market.Stream(Second).OfType<JobFailedV1>().Single().Reason, Is.EqualTo("its inputs were not fetched within storage.input_seconds"));
+    }
+
+    [Test]
+    public void An_output_is_stored_once_after_a_run_that_started_and_finished_with_its_listing_bounded()
+    {
+        Started();
+        _market.Send("store-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputsStoredV1>(), Is.Empty, "still running");
+
+        Ended();
+        var files = Enumerable.Range(0, 250).Select(i => new Dictionary<string, object> { ["Path"] = $"f{i}", ["Bytes"] = 1L }).Cast<object>().ToList();
+        _market.Send("store-job-output", new Dictionary<string, dynamic?> { ["Files"] = files, ["Bytes"] = 250L });
+        _market.Send("store-job-output", new Dictionary<string, dynamic?> { ["Bytes"] = 9L });
+        _market.Send("fail-job-output");
+        _market.Send("store-job-output", new Dictionary<string, dynamic?> { ["TenantId"] = "acct-eve" });
+
+        var stored = _market.OrderEvents.OfType<OutputsStoredV1>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((stored.Bytes, stored.FileCount, stored.Files.Count, stored.FilesTruncated, stored.Seconds), Is.EqualTo((250L, 250, 100, true, 12)));
+            Assert.That(_market.OrderEvents.OfType<OutputListedV1>().Select(l => (l.From, l.Files.Count)), Is.EqualTo(new[] { (100, 100), (200, 50) }));
+            Assert.That(_market.OrderEvents.OfType<OutputFailedV1>(), Is.Empty, "stored already");
+        });
+    }
+
+    [Test]
+    public void An_output_is_expected_after_a_stop_and_not_after_a_failure_or_a_stop_before_the_start()
+    {
+        Started();
+        Ended("JobStopped");
+        _market.Send("fail-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputFailedV1>().Single().Reason, Is.EqualTo("the store refused its output"));
+        _market.Send("fail-job-output");
+        _market.Send("store-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputFailedV1>().ToList(), Has.Count.EqualTo(1));
+        Assert.That(_market.OrderEvents.OfType<OutputsStoredV1>(), Is.Empty);
+
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        _market.Place(Second);
+        _market.Fact("JobFailed", "f-fail", new Dictionary<string, object?> { ["job"] = Second });
+        _market.Send("store-job-output", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        _market.Send("fail-job-output", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        Assert.That(_market.Stream(Second).OfType<OutputsStoredV1>().Count() + _market.Stream(Second).OfType<OutputFailedV1>().Count(), Is.Zero, "failed after it started");
+
+        const string Third = "7d2e8c9a-3f4b-4a5c-9dae-9f8a7b6c5d4e";
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Third });
+        _market.Send("stop-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Third });
+        _market.Send("fail-job-output", new Dictionary<string, dynamic?> { ["CorrelationId"] = Third });
+        Assert.That(_market.Stream(Third).OfType<OutputFailedV1>(), Is.Empty, "stopped before its start: no output");
+    }
+
+    [Test]
+    public void A_stop_the_node_never_confirmed_after_the_start_leaves_an_output_pending_for_the_process_manager_to_fail()
+    {
+        Started();
+        _market.Send("stop-job");
+        _market.Advance(TimeSpan.FromSeconds(31));
+        _market.Send("end-unconfirmed-stop");
+        _market.Send("fail-job-output", new Dictionary<string, dynamic?> { ["Reason"] = "its output was not uploaded within storage.output_seconds" });
+        Assert.That(_market.OrderEvents.OfType<OutputFailedV1>().Single().Reason, Is.EqualTo("its output was not uploaded within storage.output_seconds"));
+    }
+
+    [Test]
+    public void A_stored_output_is_forgotten_once_and_only_when_stored()
+    {
+        Started();
+        Ended();
+        _market.Send("forget-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputForgottenV1>(), Is.Empty, "pending");
+        _market.Send("store-job-output");
+        _market.Send("forget-job-output", new Dictionary<string, dynamic?> { ["TenantId"] = "acct-eve" });
+        _market.Send("forget-job-output");
+        _market.Send("forget-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputForgottenV1>().ToList(), Has.Count.EqualTo(1));
+        _market.Send("store-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputsStoredV1>().ToList(), Has.Count.EqualTo(1));
+    }
 }
