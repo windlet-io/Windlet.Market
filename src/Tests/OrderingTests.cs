@@ -294,7 +294,8 @@ public class OrderingTests
     private void Started()
     {
         _market.NodeUp();
-        _market.OrderPlaced();
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L });
+        _market.Place();
         _market.Fact("JobStarted", "f-start");
     }
 
@@ -377,7 +378,7 @@ public class OrderingTests
         var stored = _market.OrderEvents.OfType<OutputsStoredV1>().Single();
         Assert.Multiple(() =>
         {
-            Assert.That((stored.Bytes, stored.FileCount, stored.Files.Count, stored.FilesTruncated, stored.Seconds), Is.EqualTo((250L, 250, 100, true, 12)));
+            Assert.That((stored.Bytes, stored.FileCount, stored.Files.Count, stored.FilesTruncated, stored.Seconds), Is.EqualTo((250L, 250, 100, false, 12)), "the node's own flag, not the cut of this event");
             Assert.That(_market.OrderEvents.OfType<OutputListedV1>().Select(l => (l.From, l.Files.Count)), Is.EqualTo(new[] { (100, 100), (200, 50) }));
             Assert.That(_market.OrderEvents.OfType<OutputFailedV1>(), Is.Empty, "stored already");
         });
@@ -434,5 +435,27 @@ public class OrderingTests
         Assert.That(_market.OrderEvents.OfType<OutputForgottenV1>().ToList(), Has.Count.EqualTo(1));
         _market.Send("store-job-output");
         Assert.That(_market.OrderEvents.OfType<OutputsStoredV1>().ToList(), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void The_nodes_own_truncation_flag_is_kept_as_the_listings()
+    {
+        Started();
+        Ended();
+        _market.Send("store-job-output", new Dictionary<string, dynamic?> { ["FilesTruncated"] = true });
+        Assert.That(_market.OrderEvents.OfType<OutputsStoredV1>().Single().FilesTruncated, Is.True);
+    }
+
+    [Test]
+    public void An_order_taken_before_disks_expects_no_output()
+    {
+        _market.NodeUp();
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = null });
+        _market.Place();
+        _market.Fact("JobStarted", "f-start");
+        _market.Fact("JobFinished", "f-end");
+        _market.Send("fail-job-output");
+        _market.Send("store-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputFailedV1>().Concat<Evento.Event>(_market.OrderEvents.OfType<OutputsStoredV1>()), Is.Empty);
     }
 }

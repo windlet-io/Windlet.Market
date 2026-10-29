@@ -63,4 +63,4 @@ dotnet run --project src/Host
 The local gate builds and tests the solution in Release and ends in `GATE GREEN`. Run on this machine, the host uses the
 testbed's KurrentDB and RabbitMQ (`appsettings.Development.json`).
 
-An output is expected exactly when an order told `JobStarted` and then ended `JobFinished` or `JobStopped` (the node's, or the market's own stop of an unconfirmed one): it is pending from that end until `store-job-output` or `fail-job-output`, each accepted once; `forget-job-output` only for a stored one. An order ended `JobFailed`, or stopped before its start, has none.
+An output is expected exactly when an order taken with a disk (`JobQueuedV3`) told `JobStarted` and then ended `JobFinished` or `JobStopped` (the node's, or the market's own stop of an unconfirmed one): it is pending from that end until `store-job-output` or `fail-job-output`, each accepted once; `forget-job-output` only for a stored one. An order ended `JobFailed`, stopped before its start, or taken before disks, has none; `OutputsStoredV1.FilesTruncated` is the node's own flag for its listing.

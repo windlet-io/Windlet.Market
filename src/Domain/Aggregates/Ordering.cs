@@ -119,7 +119,7 @@ public class Ordering : AggregateBase
     {
         _factIds.Add(evt.FactId);
         if (evt.FactType == "JobStarted") _started = true;
-        if (evt.FactType is "JobFinished" or "JobStopped" && _started) _output = OutputPending;
+        if (evt.FactType is "JobFinished" or "JobStopped" && _started && _diskBytes is not null) _output = OutputPending;
         _phase = PhaseAfter(_phase, evt.FactType);
     }
 
@@ -127,7 +127,7 @@ public class Ordering : AggregateBase
 
     private void Apply(JobStoppedV1 evt)
     {
-        if (_started) _output = OutputPending;
+        if (_started && _diskBytes is not null) _output = OutputPending;
         _phase = Ended;
     }
 
@@ -272,7 +272,7 @@ public class Ordering : AggregateBase
         var files = (cmd.Files ?? []).Take(MaxFiles).Select(f => new OutputFile(f.Path, f.Bytes)).ToList();
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         var metadata = Metadata(cmd.Metadata);
-        RaiseEvent(new OutputsStoredV1(cmd.Bytes, files.Take(ListedFilesPerEvent).ToList(), files.Count, cmd.FilesTruncated || files.Count > ListedFilesPerEvent, cmd.Seconds, now, metadata));
+        RaiseEvent(new OutputsStoredV1(cmd.Bytes, files.Take(ListedFilesPerEvent).ToList(), files.Count, cmd.FilesTruncated, cmd.Seconds, now, metadata));
         for (var from = ListedFilesPerEvent; from < files.Count; from += ListedFilesPerEvent)
             RaiseEvent(new OutputListedV1(from, files.Skip(from).Take(ListedFilesPerEvent).ToList(), now, Metadata(cmd.Metadata)));
     }
