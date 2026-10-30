@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Domain.Events;
+using Domain.Services;
 using Tests.Fakes;
 
 namespace Tests;
@@ -125,6 +126,7 @@ public class OrderingTests
     {
         _market.NodeUp();
         _market.OrderPlaced();
+        _market.Fact("JobStarted", "f-start");
         _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost" });
         _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost" });
         _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost", ["TenantId"] = "acct-eve" });
@@ -358,7 +360,108 @@ public class OrderingTests
         _market.Place(Second);
         _market.Send("fail-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second, ["Why"] = "inputs-not-fetched" });
         _market.Send("fail-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second, ["Why"] = "inputs-not-fetched" });
-        Assert.That(_market.Stream(Second).OfType<JobFailedV1>().Single().Reason, Is.EqualTo("its inputs were not fetched within storage.input_seconds"));
+        var requeued = _market.Stream(Second).OfType<JobRequeuedV1>().Single();
+        Assert.That((requeued.Reason, requeued.Attempt, requeued.NodeId), Is.EqualTo(("its inputs were not fetched within storage.input_seconds", 2, MarketHarness.NodeId)), "the node's failure: queued again");
+        Assert.That(_market.Stream(Second).OfType<JobFailedV1>(), Is.Empty);
+    }
+
+    [Test]
+    public void An_order_its_node_fails_before_the_start_for_the_nodes_reason_is_queued_again_and_placed_on_another_node_only()
+    {
+        _market.NodeUp();
+        NodeUp("lab-b");
+        _market.OrderPlaced();
+        _market.Fact("ImagePulling", "f-pull");
+        FailedByNode("f-fail", "the node that ran it was stopped by its owner");
+        FailedByNode("f-fail", "the node that ran it was stopped by its owner");
+
+        var requeued = _market.OrderEvents.OfType<JobRequeuedV1>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((requeued.NodeId, requeued.FactId, requeued.Reason, requeued.Attempt), Is.EqualTo((MarketHarness.NodeId, "f-fail", "the node that ran it was stopped by its owner", 2)));
+            Assert.That(requeued.Metadata["tenant-id"], Is.EqualTo(MarketHarness.Orderer));
+            Assert.That(_market.OrderEvents.OfType<NodeFactReportedV1>().Select(f => f.FactType), Is.EqualTo(new[] { "ImagePulling" }), "the node's JobFailed is the requeue, not a fact that ends it");
+            Assert.That(_market.OrderEvents.OfType<JobFailedV1>(), Is.Empty);
+        });
+
+        _market.Place();
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Count(), Is.EqualTo(1), "never on the node that failed it");
+        _market.Fact("JobStarted", "f-late");
+        Assert.That(_market.OrderEvents.OfType<NodeFactReportedV1>().Count(), Is.EqualTo(1), "that node's word no longer counts");
+        PlaceOn("lab-b");
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Last().NodeId, Is.EqualTo(NodeIds.Of(MarketHarness.Host, "lab-b")));
+    }
+
+    [Test]
+    public void An_order_its_nodes_fail_three_times_ends_saying_nothing_was_billed_and_to_order_again()
+    {
+        _market.NodeUp();
+        NodeUp("lab-b");
+        NodeUp("lab-c");
+        _market.OrderPlaced();
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost" });
+        PlaceOn("lab-b");
+        FailedByNode("f-b", "its image's pull made no progress within the node's bound, so the node gave it up", "lab-b");
+        PlaceOn("lab-c");
+        FailedByNode("f-c", "the node has no room for its image", "lab-c");
+
+        Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>().Select(r => (r.Attempt, r.Reason)), Is.EqualTo(new[]
+        {
+            (2, "the node that ran it was lost"), (3, "its image's pull made no progress within the node's bound, so the node gave it up")
+        }));
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason,
+            Is.EqualTo("the node has no room for its image; it was placed on 3 nodes and none could run it, so nothing was billed: order it again later"));
+    }
+
+    [Test]
+    public void A_failure_on_the_orders_side_after_the_start_or_after_a_stop_ends_it_as_the_node_told()
+    {
+        _market.NodeUp();
+        _market.OrderPlaced();
+        FailedByNode("f-image", "its image was not found, or its registry refused it or could not be reached");
+        Assert.That(_market.OrderEvents.OfType<NodeFactReportedV1>().Single().FactType, Is.EqualTo("JobFailed"), "the order's own fault: ended");
+
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        _market.Place(Second);
+        _market.Fact("JobStarted", "f-run", new Dictionary<string, object?> { ["job"] = Second });
+        FailedByNode("f-gone", "the node that ran it was restarted", order: Second);
+        Assert.That(_market.Stream(Second).OfType<JobRequeuedV1>(), Is.Empty, "it had started: not run again");
+
+        const string third = "7d2e8c9f-3f4b-4a5c-9dae-9f8a7b6c5d4e";
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = third });
+        _market.Place(third);
+        _market.Send("stop-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = third });
+        FailedByNode("f-stopped", "the node that ran it was stopped by its owner", order: third);
+        Assert.That(_market.Stream(third).OfType<JobRequeuedV1>(), Is.Empty, "its client asked it stopped: not placed again");
+    }
+
+    [Test]
+    public void A_requeued_order_no_other_node_takes_ends_saying_nothing_was_billed()
+    {
+        _market.NodeUp();
+        _market.OrderPlaced();
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost" });
+        _market.Send("fail-job");
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason, Is.EqualTo("no other node could take it after its node failed it, so nothing was billed: order it again later"));
+    }
+
+    private void NodeUp(string name)
+    {
+        _market.Send("register-node", new Dictionary<string, dynamic?> { ["Name"] = name });
+        _market.Send("mark-node-up", new Dictionary<string, dynamic?> { ["Node"] = name });
+    }
+
+    private void PlaceOn(string name) =>
+        _market.Send("place-job", new Dictionary<string, dynamic?> { ["NodeId"] = NodeIds.Of(MarketHarness.Host, name), ["Node"] = name, ["Device"] = "gpu-0" });
+
+    private void FailedByNode(string factId, string reason, string node = MarketHarness.NodeName, string order = MarketHarness.OrderId)
+    {
+        var fact = new Dictionary<string, object?>
+        {
+            ["specversion"] = "1.0", ["id"] = factId, ["source"] = $"best-peer/{node}", ["type"] = "JobFailed",
+            ["data"] = new Dictionary<string, object?> { ["job"] = order, ["reason"] = reason }
+        };
+        _market.Send("report-facts", new Dictionary<string, dynamic?> { ["Node"] = node, ["Facts"] = new List<object> { fact } });
     }
 
     [Test]

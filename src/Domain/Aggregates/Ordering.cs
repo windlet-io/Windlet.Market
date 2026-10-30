@@ -8,7 +8,9 @@ namespace Domain.Aggregates;
 /// <summary>
 /// An order's life: queued → placed on a node's device → pulling → running (as its node tells it) → ended, by the node's own
 /// terminal fact or by the market (stopped before it was placed, a stop its node never confirmed, no node in time, its node
-/// lost). What is due on a clock (a placement, a deadline, a grace) is a command of the market's process manager. Stream key =
+/// lost). An order its node fails before its job starts, for a reason on the node's side (<see cref="NodeSideReasons"/>, or
+/// the market's own: the node lost, its inputs not fetched), is queued again as its next attempt and never placed on that node
+/// again, up to <see cref="MaxAttempts"/>; past that it ends, saying nothing was billed and to order it again later. What is due on a clock (a placement, a deadline, a grace) is a command of the market's process manager. Stream key =
 /// the order's id. Every guard is a silent no-op: the edge refuses in words first, and a redelivery, a late fact or a fact about
 /// another node's order is not domain history. Only the id and the command handlers are public; the state is the events'
 /// business (the Synchroniser projects it).
@@ -37,6 +39,35 @@ public class Ordering : AggregateBase
     public const string NoNodeInTimeReason = "no node could take it before its deadline";
     public const string InputsNotFetchedReason = "its inputs were not fetched within storage.input_seconds";
     public const string PastDeadlineReason = "past its deadline_seconds";
+    public const string NoOtherNodeReason = "no other node could take it after its node failed it, so nothing was billed: order it again later";
+
+    /// <summary>The attempts an order has: the first placement and two more after a node fails it.</summary>
+    public const int MaxAttempts = 3;
+
+    /// <summary>
+    /// The reasons a node fails an order for that are its own and not the order's (Windlet.Node's): another node may run it. An
+    /// image not found, a container that failed or ran out of memory, a registry on a private address are the order's.
+    /// </summary>
+    public static readonly IReadOnlySet<string> NodeSideReasons = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "the node could not record its run in WINDLET_DATA, so it stopped it rather than leave it to outlive the node",
+        "its device is still held by an order that did not stop",
+        "the host memory this node's jobs share is held by the orders it runs: its size's host memory is not free here",
+        "its size's host memory is more than this node's jobs share",
+        "the node that ran it was restarted",
+        "the node that ran it was stopped by its owner",
+        "the container engine failed: the node's owner reads why in its log",
+        "the device is not available to this engine",
+        "the device it was placed on already runs another order on this node: a device runs one order at a time",
+        "the node has no room for its image",
+        "its image is larger than the node allows",
+        "its image's pull made no progress within the node's bound, so the node gave it up",
+        "its image was not pulled within the longest pull the node allows",
+        "its image's registry is not one its owner lets this node pull from",
+        "its inputs were not fetched",
+        "its inputs need more disk than the node has free",
+        "the node could not make the order's disk"
+    };
     public const string UnconfirmedSuffix = "; the node did not confirm in time";
 
     public const string OutputPending = "pending";
@@ -61,6 +92,8 @@ public class Ordering : AggregateBase
     private string? _stopping;
     private long? _diskBytes;
     private bool _started;
+    private int _attempt = 1;
+    private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
     private string? _output;
     private readonly HashSet<string> _factIds = new(StringComparer.Ordinal);
     private bool Exists => _id.Length > 0;
@@ -82,6 +115,7 @@ public class Ordering : AggregateBase
         RegisterTransition<JobStoppingV1>(Apply);
         RegisterTransition<NodeFactReportedV1>(Apply);
         RegisterTransition<JobFailedV1>(Apply);
+        RegisterTransition<JobRequeuedV1>(Apply);
         RegisterTransition<JobStoppedV1>(Apply);
     }
 
@@ -124,6 +158,15 @@ public class Ordering : AggregateBase
     }
 
     private void Apply(JobFailedV1 evt) => _phase = Ended;
+
+    private void Apply(JobRequeuedV1 evt)
+    {
+        _tried.Add(evt.NodeId);
+        if (evt.FactId is { } factId) _factIds.Add(factId);
+        _nodeId = null;
+        _phase = Queued;
+        _attempt = evt.Attempt;
+    }
 
     private void Apply(JobStoppedV1 evt)
     {
@@ -182,6 +225,7 @@ public class Ordering : AggregateBase
         if (!IsLive || Placed || !Ours(cmd.TenantId)) return;
         if (string.IsNullOrWhiteSpace(cmd.NodeTenantId) || !NodeIds.NameShape.IsMatch(cmd.Node ?? string.Empty) || string.IsNullOrWhiteSpace(cmd.Device)) return;
         if (!string.Equals(cmd.NodeId, NodeIds.Of(cmd.NodeTenantId, cmd.Node!), StringComparison.Ordinal)) return;
+        if (_tried.Contains(cmd.NodeId)) return;
         var placedAt = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         if (_diskBytes is { } disk)
             RaiseEvent(new JobPlacedV2(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, disk, placedAt, Metadata(cmd.Metadata)));
@@ -222,7 +266,8 @@ public class Ordering : AggregateBase
 
     /// <summary>
     /// The process manager ends a live order as failed, for one of the market's reasons: its node lost (a placed order only), or
-    /// no node in time (one not placed yet). Any other reason, or one that does not fit the order: nothing.
+    /// no node in time (one not placed yet). Any other reason, or one that does not fit the order: nothing. A placed order whose
+    /// job has not started is the node's failure: it is queued again while it has attempts left.
     /// </summary>
     public void Fail(FailJob cmd, DateTime utcNow)
     {
@@ -232,12 +277,23 @@ public class Ordering : AggregateBase
         var reason = cmd.Why switch
         {
             Why.NodeLost when Placed => NodeLostReason,
-            Why.NoNodeInTime when !Placed => NoNodeInTimeReason,
+            Why.NoNodeInTime when !Placed => _attempt > 1 ? NoOtherNodeReason : NoNodeInTimeReason,
             Why.InputsNotFetched when Placed && !_started => InputsNotFetchedReason,
             _ => null
         };
         if (reason is null) return;
-        RaiseEvent(new JobFailedV1(reason, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
+        var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
+        if (Placed && !_started && _stopping is null) FailedOnTheNode(reason, null, now, cmd.Metadata);
+        else RaiseEvent(new JobFailedV1(reason, now, Metadata(cmd.Metadata)));
+    }
+
+    /// <summary>The node failed the order before its job started, for its own reason: queued again, or ended once it has had its attempts.</summary>
+    private void FailedOnTheNode(string reason, string? factId, DateTime now, IDictionary<string, string> metadata)
+    {
+        if (_attempt < MaxAttempts)
+            RaiseEvent(new JobRequeuedV1(_nodeId!, factId, reason, _attempt + 1, now, Metadata(metadata)));
+        else
+            RaiseEvent(new JobFailedV1(Bounded($"{reason}; it was placed on {_attempt} nodes and none could run it, so nothing was billed: order it again later"), now, Metadata(metadata)));
     }
 
     /// <summary>The process manager ends an order whose node was asked to stop it and did not confirm within the grace.</summary>
@@ -261,6 +317,11 @@ public class Ordering : AggregateBase
         if (string.IsNullOrWhiteSpace(factId) || !FactTypes.Contains(factType) || _factIds.Contains(factId)) return;
         if (factType == "InputsFetched" && _started) return;
         var now = CommandTime.AppliesOf(metadata) ?? utcNow;
+        if (factType == "JobFailed" && !_started && _stopping is null && NodeSideReason(fact) is { } reason)
+        {
+            FailedOnTheNode(reason, factId, now, metadata);
+            return;
+        }
         RaiseEvent(new NodeFactReportedV1(nodeId, factId, factType, fact, now, new Dictionary<string, string>(metadata) { ["$correlationId"] = _id, ["tenant-id"] = _tenantId }));
     }
 
@@ -291,6 +352,19 @@ public class Ordering : AggregateBase
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (_output != OutputStored || !Ours(cmd.TenantId)) return;
         RaiseEvent(new OutputForgottenV1(CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
+    }
+
+    private static string? NodeSideReason(string fact)
+    {
+        try
+        {
+            return System.Text.Json.Nodes.JsonNode.Parse(fact)?["data"]?["reason"] is System.Text.Json.Nodes.JsonValue value
+                && value.TryGetValue<string>(out var reason) && NodeSideReasons.Contains(reason) ? reason : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     private bool Ours(string? tenantId) => string.Equals(_tenantId, tenantId, StringComparison.Ordinal);

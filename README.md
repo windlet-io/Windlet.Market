@@ -15,12 +15,12 @@ them to Windlet.Telemetry.
 | `stop-job` | the account | `JobStoppedV1` (not placed yet) or `JobStoppingV1` (placed: its node is asked) |
 | `register-node` | the person, signed in; the edge mints the node's key and sends its hash | `NodeRegisteredV1`, or `NodeKeyReplacedV1` for a name registered again |
 | `revoke-node-key` | the person, signed in | `NodeKeyRevokedV1` |
-| `report-facts` | the node, with its key (`InputsFetched` only while the order is placed and not started) | `NodeFactReportedV1` on each order's stream |
+| `report-facts` | the node, with its key (`InputsFetched` only while the order is placed and not started) | `NodeFactReportedV1` on each order's stream; a `JobFailed` before `JobStarted` for one of the node's own reasons is `JobRequeuedV1` instead (below) |
 | `store-job-output` | the platform credential, through the API, once it has completed the node's upload | `OutputsStoredV1` (the first 100 files) and an `OutputListedV1` for each further 100 |
 | `fail-job-output` | the platform credential, through the API or market-pm | `OutputFailedV1` with one of three reasons |
 | `forget-job-output` | the platform credential, through the API, once the archive is deleted | `OutputForgottenV1` |
 | `place-job` | market-pm, on a free device of a node that is up, holds a key and meets the order's floors | `JobPlacedV1`, or `JobPlacedV2` carrying the order's `disk_bytes` |
-| `fail-job` | market-pm: `node-lost` (its node is lost) or `no-node-in-time` (no node took it before its deadline) or `inputs-not-fetched` (placed, not started, past `storage.input_seconds`) | `JobFailedV1` |
+| `fail-job` | market-pm: `node-lost` (its node is lost) or `no-node-in-time` (no node took it before its deadline) or `inputs-not-fetched` (placed, not started, past `storage.input_seconds`) | `JobFailedV1`, or `JobRequeuedV1` for a placed order not started (below) |
 | `stop-overdue-job` | market-pm, for a job running past its `DeadlineSeconds` | `JobStoppingV1` |
 | `end-unconfirmed-stop` | market-pm, for a stop its node did not confirm within the grace | `JobStoppedV1` |
 | `mark-node-up` | market-pm, for a node holding a key whose readings are recent | `NodeStateChangedV1` (up) |
@@ -30,6 +30,16 @@ them to Windlet.Telemetry.
 | `open-node` | an administrator, for an onboarded or closed node holding a key | `NodeOpenedV1` |
 | `close-node` | an administrator, for an open node or one registered on an account | `NodeClosedV1` |
 | `retire-node` | an administrator | `NodeRetiredV1`: its key opens nothing, and nothing brings it back |
+
+**An order its node fails before it starts** (spec#160). A node's `JobFailed` before `JobStarted` for one of its own reasons
+(`Ordering.NodeSideReasons`: it stopped or restarted, its engine, device, disk, room or link let it down, its owner's registry
+list, its inputs), or market-pm's `node-lost` or `inputs-not-fetched` for such an order, is the node's failure and not the
+order's: the order is `JobRequeuedV1`, queued again as its next attempt (2, then 3) with the node and the reason, and is never
+placed on that node again; that node's later facts count for nothing. Its client's stop, a start already told, or a reason that is
+the order's (its image not found, its container failed or ran out of memory) end it as before. A third such failure ends it with
+`JobFailedV1`, the node's reason followed by "it was placed on 3 nodes and none could run it, so nothing was billed: order it
+again later"; a requeued order no node takes before its deadline ends with "no other node could take it after its node failed it,
+so nothing was billed: order it again later".
 
 The process manager's commands are platform-scope (`x-scope: platform`): only the platform credential sends them, through
 Windlet.Api. Each carries what the decision needs and the market guards it on its own stream: an order placed once, failed

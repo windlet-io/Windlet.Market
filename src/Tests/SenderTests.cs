@@ -66,8 +66,8 @@ public class SenderTests
         });
         _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost", ["SenderId"] = "market-pm", ["SenderKind"] = "system" });
 
-        var decided = _market.OrderEvents.Where(e => e is JobPlacedV1 or JobFailedV1).ToList();
-        Assert.That(decided.Select(e => e.GetType().Name), Is.EqualTo(new[] { nameof(JobPlacedV1), nameof(JobFailedV1) }));
+        var decided = _market.OrderEvents.Where(e => e is JobPlacedV1 or JobRequeuedV1).ToList();
+        Assert.That(decided.Select(e => e.GetType().Name), Is.EqualTo(new[] { nameof(JobPlacedV1), nameof(JobRequeuedV1) }));
         Assert.That(decided.Select(e => (e.Metadata[Sender.IdKey], e.Metadata[Sender.KindKey], e.Metadata["tenant-id"])),
             Is.All.EqualTo(("market-pm", "system", MarketHarness.Orderer)));
         Assert.That(decided.SelectMany(e => e.Metadata.Keys), Has.None.EqualTo("command-type"), "the order's own metadata, the command's sender alone carried over");

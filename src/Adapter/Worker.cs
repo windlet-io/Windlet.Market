@@ -231,9 +231,9 @@ public class Worker
             var told = (JsonObject)fact.DeepClone();
             if (told["data"] is JsonObject d && d["peer"] is null) d["peer"] = command.Node;
             ordering.RecordFact(nodeId, factId, type, told.ToJsonString(), command.Metadata, now);
-            if (!ordering.UncommitedEvents().Any()) continue;
+            if (ordering.UncommitedEvents().FirstOrDefault() is not { } recorded) continue;
             _domainRepository.Save(ordering);
-            _logger.LogInformation("Handled '{Type}' AggregateId:'{Id}' [0]Resulted event:'NodeFactReportedV1' ({Fact})", command.Metadata["command-type"], orderId, type);
+            _logger.LogInformation("Handled '{Type}' AggregateId:'{Id}' [0]Resulted event:'{Event}' ({Fact})", command.Metadata["command-type"], orderId, recorded.GetType().Name, type);
         }
         return NoOp();
     }
