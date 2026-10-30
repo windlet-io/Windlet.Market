@@ -436,6 +436,21 @@ public class OrderingTests
     }
 
     [Test]
+    public void A_fail_job_decided_about_the_node_that_failed_it_does_nothing_once_it_is_placed_on_another()
+    {
+        _market.NodeUp();
+        NodeUp("lab-b");
+        _market.OrderPlaced();
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost", ["NodeId"] = MarketHarness.NodeId });
+        PlaceOn("lab-b");
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost", ["NodeId"] = MarketHarness.NodeId });
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "inputs-not-fetched", ["NodeId"] = MarketHarness.NodeId });
+        Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>().Count(), Is.EqualTo(1), "a late or repeated decision about lab-a leaves lab-b's placement");
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost", ["NodeId"] = NodeIds.Of(MarketHarness.Host, "lab-b") });
+        Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>().Last().NodeId, Is.EqualTo(NodeIds.Of(MarketHarness.Host, "lab-b")));
+    }
+
+    [Test]
     public void A_requeued_order_no_other_node_takes_ends_saying_nothing_was_billed()
     {
         _market.NodeUp();

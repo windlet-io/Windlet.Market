@@ -274,6 +274,7 @@ public class Ordering : AggregateBase
         Ensure.NotNull(cmd, nameof(cmd));
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (!IsLive || !Ours(cmd.TenantId)) return;
+        if (Placed && cmd.NodeId is { Length: > 0 } decidedOn && !string.Equals(decidedOn, _nodeId, StringComparison.Ordinal)) return;
         var reason = cmd.Why switch
         {
             Why.NodeLost when Placed => NodeLostReason,
