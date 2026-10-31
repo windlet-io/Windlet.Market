@@ -15,7 +15,7 @@
     "ComputeVersion": { "type": ["string", "null"], "maxLength": 32, "description": "The compute API's version the size needs, or newer; null takes any." },
     "HostMemoryBytes": { "type": ["integer", "null"], "minimum": 0, "description": "The size's floor on the host memory a node gives the job, written by the edge from its menu; null when the size has none." },
     "DiskBytes": { "type": ["integer", "null"], "minimum": 0, "description": "The size's disk the order may fill, written by the edge from its menu; null on an order taken before disks were asked." },
-    "ImageBytes": { "type": ["integer", "null"], "minimum": 0, "description": "The image's layers as the platform's registry holds them (their compressed size), written by the edge when the image is there; null when it is elsewhere. The market's process manager never places the order on a node whose image bound is below it." },
+    "ImageBytes": { "type": ["integer", "null"], "minimum": 1, "description": "The image's layers as the platform's registry holds them (their compressed size), written by the edge when the image is there; null when it is elsewhere. The market's process manager never places the order on a node whose image bound is below it." },
     "Inputs": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 100, "description": "The inputs as the renter named them: keys, prefixes ending in / and orders/<order>/, at most 100." },
     "ResolvedInputs": {
       "type": "array",

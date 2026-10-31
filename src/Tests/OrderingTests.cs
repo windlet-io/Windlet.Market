@@ -343,6 +343,15 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_image_size_under_one_byte_takes_no_order()
+    {
+        foreach (var bytes in new[] { 0L, -1L })
+            Assert.That(Assert.Throws<ArgumentException>(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["ImageBytes"] = bytes }))!.Message,
+                Does.Contain("ImageBytes"), "the schema refuses it by name");
+        Assert.That(_market.OrderEvents, Is.Empty);
+    }
+
+    [Test]
     public void An_order_with_its_images_size_and_no_disk_is_placed_without_one()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["ImageBytes"] = 1_000_000L });

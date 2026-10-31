@@ -202,7 +202,7 @@ public class Ordering : AggregateBase
         if (string.IsNullOrWhiteSpace(cmd.TenantId) || !NodeIds.NameShape.IsMatch(cmd.Size ?? string.Empty)) return;
         var image = InputText.Sanitise(cmd.Image, ImageMaxLength);
         if (image is null || string.IsNullOrWhiteSpace(cmd.ComputeApi) || string.IsNullOrWhiteSpace(cmd.Currency)) return;
-        if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0 || cmd.ImageBytes < 0) return;
+        if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0 || cmd.ImageBytes <= 0) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
