@@ -323,6 +323,37 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_order_with_its_images_size_is_taken_on_the_fourth_version_with_or_without_a_disk()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 107374182400L,
+            ["ImageBytes"] = 9_050_000_000L,
+            ["Inputs"] = new List<string> { "data/" },
+            ["ResolvedInputs"] = new List<object> { new Dictionary<string, object> { ["Key"] = "data/a.csv", ["Bytes"] = 10L } }
+        });
+        _market.NodeUp();
+        _market.Place();
+
+        var queued = _market.OrderEvents.OfType<JobQueuedV4>().Single();
+        Assert.That((queued.DiskBytes, queued.ImageBytes, queued.Inputs), Is.EqualTo(((long?)107374182400L, 9_050_000_000L, (IList<string>)["data/"])));
+        Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>().Single().Inputs, Is.EqualTo(new[] { new ResolvedInput("data/a.csv", 10) }));
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV2>().Single().DiskBytes, Is.EqualTo(107374182400L), "placed with its disk, as on the third");
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV3>(), Is.Empty);
+    }
+
+    [Test]
+    public void An_order_with_its_images_size_and_no_disk_is_placed_without_one()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["ImageBytes"] = 1_000_000L });
+        _market.NodeUp();
+        _market.Place();
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV4>().Single().DiskBytes, Is.Null);
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Count(), Is.EqualTo(1));
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV2>(), Is.Empty);
+    }
+
+    [Test]
     public void An_order_with_no_inputs_resolves_none()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L });

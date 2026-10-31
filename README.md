@@ -11,7 +11,7 @@ them to Windlet.Telemetry.
 
 | Command | Sent by | Produces |
 | --- | --- | --- |
-| `run-job` | the account (person or agent); the edge writes the size's floors (its host memory one when the size has one) and price from its menu, and the sender | `JobQueuedV1`, or `JobQueuedV2` when the size has a host memory floor, or `JobQueuedV3` when the edge writes the size's disk, with its `Inputs` as the renter named them and `InputsResolvedV1` holding the objects they expand to (key and bytes) |
+| `run-job` | the account (person or agent); the edge writes the size's floors (its host memory one when the size has one) and price from its menu, and the sender | `JobQueuedV1`, or `JobQueuedV2` when the size has a host memory floor, or `JobQueuedV3` when the edge writes the size's disk, with its `Inputs` as the renter named them and `InputsResolvedV1` holding the objects they expand to (key and bytes), or `JobQueuedV4` when the edge writes the image's size from the platform's registry (`ImageBytes`, spec#163), with the disk when there is one |
 | `stop-job` | the account | `JobStoppedV1` (not placed yet) or `JobStoppingV1` (placed: its node is asked) |
 | `register-node` | the person, signed in; the edge mints the node's key and sends its hash | `NodeRegisteredV1`, or `NodeKeyReplacedV1` for a name registered again |
 | `revoke-node-key` | the person, signed in | `NodeKeyRevokedV1` |
@@ -73,4 +73,4 @@ dotnet run --project src/Host
 The local gate builds and tests the solution in Release and ends in `GATE GREEN`. Run on this machine, the host uses the
 testbed's KurrentDB and RabbitMQ (`appsettings.Development.json`).
 
-An output is expected exactly when an order taken with a disk (`JobQueuedV3`) told `JobStarted` and then ended `JobFinished` or `JobStopped` (the node's, or the market's own stop of an unconfirmed one): it is pending from that end until `store-job-output` or `fail-job-output`, each accepted once; `forget-job-output` only for a stored one. An order ended `JobFailed`, stopped before its start, or taken before disks, has none; `OutputsStoredV1.FilesTruncated` is the node's own flag for its listing.
+An output is expected exactly when an order taken with a disk (`JobQueuedV3`, or `JobQueuedV4` with one) told `JobStarted` and then ended `JobFinished` or `JobStopped` (the node's, or the market's own stop of an unconfirmed one): it is pending from that end until `store-job-output` or `fail-job-output`, each accepted once; `forget-job-output` only for a stored one. An order ended `JobFailed`, stopped before its start, or taken before disks, has none; `OutputsStoredV1.FilesTruncated` is the node's own flag for its listing.

@@ -105,6 +105,7 @@ public class Ordering : AggregateBase
         RegisterTransition<JobQueuedV1>(Apply);
         RegisterTransition<JobQueuedV2>(Apply);
         RegisterTransition<JobQueuedV3>(Apply);
+        RegisterTransition<JobQueuedV4>(Apply);
         RegisterTransition<InputsResolvedV1>(_ => { });
         RegisterTransition<JobPlacedV1>(Apply);
         RegisterTransition<JobPlacedV2>(Apply);
@@ -136,6 +137,14 @@ public class Ordering : AggregateBase
     }
 
     private void Apply(JobQueuedV3 evt)
+    {
+        _id = evt.Metadata["$correlationId"];
+        _tenantId = evt.TenantId;
+        _phase = Queued;
+        _diskBytes = evt.DiskBytes;
+    }
+
+    private void Apply(JobQueuedV4 evt)
     {
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
@@ -193,13 +202,20 @@ public class Ordering : AggregateBase
         if (string.IsNullOrWhiteSpace(cmd.TenantId) || !NodeIds.NameShape.IsMatch(cmd.Size ?? string.Empty)) return;
         var image = InputText.Sanitise(cmd.Image, ImageMaxLength);
         if (image is null || string.IsNullOrWhiteSpace(cmd.ComputeApi) || string.IsNullOrWhiteSpace(cmd.Currency)) return;
-        if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0) return;
+        if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0 || cmd.ImageBytes < 0) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
         var senderId = cmd.Metadata.TryGetValue("sender-id", out var sid) ? sid : null;
         var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
-        if (cmd.DiskBytes is { } disk)
+        if (cmd.ImageBytes is > 0 and var imageBytes)
+        {
+            RaiseEvent(new JobQueuedV4(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
+                cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, imageBytes, cmd.Inputs ?? [], cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+            if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
+                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        }
+        else if (cmd.DiskBytes is { } disk)
         {
             RaiseEvent(new JobQueuedV3(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
                 cmd.ComputeVersion, cmd.HostMemoryBytes, disk, cmd.Inputs ?? [], cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
