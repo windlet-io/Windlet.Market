@@ -112,11 +112,13 @@ public class Application : IHostedService
             {
                 _logger.LogInformation("Received message with delivery tag: {DeliveryTag} from queue: {Queue}", ea.DeliveryTag, _settings.QueueName);
                 var message = default(CloudEventRequest);
+                using var logScope = new CommandLogScope(_logger);
                 try
                 {
                     var body = ea.Body.ToArray();
                     message = JsonSerializer.Deserialize<CloudEventRequest>(Encoding.UTF8.GetString(body))
                         ?? throw new ArgumentException("The message is not a CloudEvent.");
+                    logScope.Open(message);
                     // After a HostFault the host is stopping: a prefetched message stays unacknowledged and goes back to the queue
                     // in its place, behind the one that faulted (a stop-job never handled before the run-job it stops).
                     if (!Guarded(() => _worker.Process(message))) return;
