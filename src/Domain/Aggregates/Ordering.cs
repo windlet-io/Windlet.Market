@@ -66,8 +66,12 @@ public class Ordering : AggregateBase
         "its image's registry is not one its owner lets this node pull from",
         "its inputs were not fetched",
         "its inputs need more disk than the node has free",
-        "the node could not make the order's disk"
+        "the node could not make the order's disk",
+        "this node does not offer the network its placement named",
+        "the node could not open the order's network"
     };
+    /// <summary>The network an order may ask for: the sites the platform lists. An order that asks for none has no network at all.</summary>
+    public const string NetworkSites = "sites";
     public const string UnconfirmedSuffix = "; the node did not confirm in time";
 
     public const string OutputPending = "pending";
@@ -106,6 +110,7 @@ public class Ordering : AggregateBase
         RegisterTransition<JobQueuedV2>(Apply);
         RegisterTransition<JobQueuedV3>(Apply);
         RegisterTransition<JobQueuedV4>(Apply);
+        RegisterTransition<JobQueuedV6>(Apply);
         RegisterTransition<InputsResolvedV1>(_ => { });
         RegisterTransition<JobPlacedV1>(Apply);
         RegisterTransition<JobPlacedV2>(Apply);
@@ -137,6 +142,14 @@ public class Ordering : AggregateBase
     }
 
     private void Apply(JobQueuedV3 evt)
+    {
+        _id = evt.Metadata["$correlationId"];
+        _tenantId = evt.TenantId;
+        _phase = Queued;
+        _diskBytes = evt.DiskBytes;
+    }
+
+    private void Apply(JobQueuedV6 evt)
     {
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
@@ -203,12 +216,21 @@ public class Ordering : AggregateBase
         var image = InputText.Sanitise(cmd.Image, ImageMaxLength);
         if (image is null || string.IsNullOrWhiteSpace(cmd.ComputeApi) || string.IsNullOrWhiteSpace(cmd.Currency)) return;
         if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0 || cmd.ImageBytes <= 0) return;
+        if (cmd.Network is not (null or NetworkSites)) return;
+        if (cmd.Network is NetworkSites && (cmd.DiskBytes is null || cmd.Sites is not { Count: > 0 })) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
         var senderId = cmd.Metadata.TryGetValue("sender-id", out var sid) ? sid : null;
         var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
-        if (cmd.ImageBytes is > 0 and var imageBytes)
+        if (cmd.Network is { } network)
+        {
+            RaiseEvent(new JobQueuedV6(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
+                cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes!.Value, cmd.ImageBytes, cmd.Inputs ?? [], network, cmd.Sites!, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+            if (cmd.ResolvedInputs is { Count: > 0 } resolved)
+                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        }
+        else if (cmd.ImageBytes is > 0 and var imageBytes)
         {
             RaiseEvent(new JobQueuedV4(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
                 cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, imageBytes, cmd.Inputs ?? [], cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));

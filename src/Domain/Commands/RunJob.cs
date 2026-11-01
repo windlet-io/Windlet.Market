@@ -24,6 +24,10 @@ public class RunJob : Command
     public long? DiskBytes { get; set; }
     /// <summary>The image's layers as the platform's registry holds them, written by the edge; null when the image is elsewhere.</summary>
     public long? ImageBytes { get; set; }
+    /// <summary>What the order asked to reach: sites, or null for no network at all.</summary>
+    public string? Network { get; set; }
+    /// <summary>The sites the platform lets a job reach, written by the edge; null without a network.</summary>
+    public List<string>? Sites { get; set; }
     public List<string>? Inputs { get; set; }
     public List<InputObject>? ResolvedInputs { get; set; }
     public decimal PricePerSecond { get; set; }

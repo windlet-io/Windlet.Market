@@ -352,6 +352,68 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_order_with_a_network_is_taken_on_the_sixth_version_with_its_sites_and_placed_with_its_disk()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 107374182400L,
+            ["Network"] = "sites",
+            ["Sites"] = new List<string> { "pypi.org", "huggingface.co" },
+            ["Inputs"] = new List<string> { "data/" },
+            ["ResolvedInputs"] = new List<object> { new Dictionary<string, object> { ["Key"] = "data/a.csv", ["Bytes"] = 10L } }
+        });
+        _market.NodeUp();
+        _market.Place();
+
+        var queued = _market.OrderEvents.OfType<JobQueuedV6>().Single();
+        Assert.That((queued.Network, queued.Sites, queued.DiskBytes, queued.ImageBytes), Is.EqualTo(("sites", (IList<string>)["pypi.org", "huggingface.co"], 107374182400L, (long?)null)));
+        Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>().Single().Inputs, Is.EqualTo(new[] { new ResolvedInput("data/a.csv", 10) }));
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV2>().Single().DiskBytes, Is.EqualTo(107374182400L));
+    }
+
+    [Test]
+    public void An_order_with_a_network_keeps_its_images_size()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 1000L, ["ImageBytes"] = 500L, ["Network"] = "sites", ["Sites"] = new List<string> { "pypi.org" }
+        });
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV6>().Single().ImageBytes, Is.EqualTo(500L));
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV4>(), Is.Empty);
+    }
+
+    [Test]
+    public void An_order_that_asks_for_no_network_is_taken_as_it_always_was()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1000L, ["Sites"] = new List<string> { "pypi.org" } });
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV3>().Count(), Is.EqualTo(1));
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV6>(), Is.Empty);
+    }
+
+    [TestCase("open")]
+    [TestCase("none")]
+    public void A_network_it_does_not_know_is_refused_by_name_and_is_no_order(string network)
+    {
+        var refused = Assert.Throws<ArgumentException>(() => _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 1000L, ["Network"] = network, ["Sites"] = new List<string> { "pypi.org" }
+        }));
+        Assert.That(refused!.Message, Does.Contain("Network"));
+        Assert.That(_market.OrderEvents, Is.Empty);
+    }
+
+    [TestCase(null, true)]
+    [TestCase(1000L, false)]
+    public void A_network_with_no_disk_or_sites_is_no_order(long? disk, bool withSites)
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = disk, ["Network"] = "sites", ["Sites"] = withSites ? new List<string> { "pypi.org" } : null
+        });
+        Assert.That(_market.OrderEvents, Is.Empty);
+    }
+
+    [Test]
     public void An_order_with_its_images_size_and_no_disk_is_placed_without_one()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["ImageBytes"] = 1_000_000L });
