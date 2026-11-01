@@ -402,14 +402,25 @@ public class OrderingTests
         Assert.That(_market.OrderEvents, Is.Empty);
     }
 
-    [TestCase(null, true)]
-    [TestCase(1000L, false)]
-    public void A_network_with_no_disk_or_sites_is_no_order(long? disk, bool withSites)
+    [TestCase(null, true, "DiskBytes")]
+    [TestCase(1000L, false, "Sites")]
+    public void A_network_with_no_disk_or_sites_is_refused_by_name_and_is_no_order(long? disk, bool withSites, string field)
     {
-        _market.Send("run-job", new Dictionary<string, dynamic?>
+        var refused = Assert.Throws<ArgumentException>(() => _market.Send("run-job", new Dictionary<string, dynamic?>
         {
             ["DiskBytes"] = disk, ["Network"] = "sites", ["Sites"] = withSites ? new List<string> { "pypi.org" } : null
-        });
+        }));
+        Assert.That(refused!.Message, Does.Contain(field));
+        Assert.That(_market.OrderEvents, Is.Empty);
+    }
+
+    [Test]
+    public void A_network_with_an_empty_list_of_sites_is_refused_and_is_no_order()
+    {
+        Assert.Throws<ArgumentException>(() => _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 1000L, ["Network"] = "sites", ["Sites"] = new List<string>()
+        }));
         Assert.That(_market.OrderEvents, Is.Empty);
     }
 
