@@ -120,6 +120,7 @@ public class Ordering : AggregateBase
         RegisterTransition<JobQueuedV4>(Apply);
         RegisterTransition<JobQueuedV6>(Apply);
         RegisterTransition<JobQueuedV7>(Apply);
+        RegisterTransition<JobQueuedV8>(Apply);
         RegisterTransition<InputsResolvedV1>(_ => { });
         RegisterTransition<JobPlacedV1>(Apply);
         RegisterTransition<JobPlacedV2>(Apply);
@@ -130,7 +131,6 @@ public class Ordering : AggregateBase
         RegisterTransition<JobStoppingV1>(Apply);
         RegisterTransition<NodeFactReportedV1>(Apply);
         RegisterTransition<JobListeningV1>(Apply);
-        RegisterTransition<LandingAskedV1>(_ => _lands = true);
         RegisterTransition<ResultLandedV1>(evt => _landed.Add(evt.Name));
         RegisterTransition<JobFailedV1>(Apply);
         RegisterTransition<JobRequeuedV1>(Apply);
@@ -176,6 +176,16 @@ public class Ordering : AggregateBase
         _phase = Queued;
         _diskBytes = evt.DiskBytes;
         _port = evt.Port;
+    }
+
+    private void Apply(JobQueuedV8 evt)
+    {
+        _id = evt.Metadata["$correlationId"];
+        _tenantId = evt.TenantId;
+        _phase = Queued;
+        _diskBytes = evt.DiskBytes;
+        _port = evt.Port;
+        _lands = evt.Land;
     }
 
     private void Apply(JobQueuedV4 evt)
@@ -252,7 +262,14 @@ public class Ordering : AggregateBase
         // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
         var senderId = cmd.Metadata.TryGetValue("sender-id", out var sid) ? sid : null;
         var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
-        if (cmd.Port is { } port)
+        if (cmd.Land == true)
+        {
+            RaiseEvent(new JobQueuedV8(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
+                cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes!.Value, cmd.ImageBytes, cmd.Inputs ?? [], cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, true, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+            if (cmd.ResolvedInputs is { Count: > 0 } resolved)
+                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        }
+        else if (cmd.Port is { } port)
         {
             RaiseEvent(new JobQueuedV7(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
                 cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes!.Value, cmd.ImageBytes, cmd.Inputs ?? [], cmd.Network, cmd.Network is null ? null : cmd.Sites, port, cmd.Endpoint!, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
@@ -286,7 +303,6 @@ public class Ordering : AggregateBase
         else
             RaiseEvent(new JobQueuedV1(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
                 cmd.ComputeVersion, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
-        if (cmd.Land == true) RaiseEvent(new LandingAskedV1(now, cmd.Metadata));
     }
 
     /// <summary>One file of an order that asked to land its results is stored. Whatever the order's phase, since a file may finish uploading as it ends; the same name twice adds nothing.</summary>

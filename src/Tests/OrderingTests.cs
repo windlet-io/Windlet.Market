@@ -697,17 +697,34 @@ public class OrderingTests
     }
 
     [Test]
-    public void An_order_that_asks_to_land_its_results_says_so_beside_its_queued_fact_and_one_that_does_not_is_unchanged()
+    public void An_order_that_asks_to_land_its_results_is_taken_on_the_eighth_version_and_one_that_does_not_is_unchanged()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true });
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second, ["DiskBytes"] = 1024L });
 
         Assert.Multiple(() =>
         {
-            Assert.That(_market.OrderEvents.OfType<LandingAskedV1>().Single().AskedAt, Is.EqualTo(MarketHarness.Start));
-            Assert.That(_market.OrderEvents.OfType<JobQueuedV3>().ToList(), Has.Count.EqualTo(1), "the same queued fact as any order with a disk");
-            Assert.That(_market.Stream(Second).OfType<LandingAskedV1>(), Is.Empty);
+            var queued = _market.OrderEvents.OfType<JobQueuedV8>().Single();
+            Assert.That((queued.Land, queued.DiskBytes, queued.Port, queued.Endpoint, queued.Network), Is.EqualTo((true, 1024L, (int?)null, (string?)null, (string?)null)));
+            Assert.That(_market.OrderEvents.OfType<JobQueuedV3>(), Is.Empty, "one queued fact, the one that says it lands");
+            Assert.That(_market.Stream(Second).OfType<JobQueuedV3>().ToList(), Has.Count.EqualTo(1), "the same version as any order with a disk");
+            Assert.That(_market.Stream(Second).OfType<JobQueuedV8>(), Is.Empty);
         });
+    }
+
+    [Test]
+    public void An_order_that_lands_keeps_its_port_its_network_its_sites_and_its_inputs()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 1000L, ["ImageBytes"] = 500L, ["Land"] = true, ["Port"] = 11434, ["Endpoint"] = "https://order.run.synion.io", ["Network"] = "sites", ["Sites"] = new List<string> { "registry.ollama.ai" },
+            ["Inputs"] = new List<string> { "data/" },
+            ["ResolvedInputs"] = new List<object> { new Dictionary<string, object> { ["Key"] = "data/a.csv", ["Bytes"] = 10L } }
+        });
+        var queued = _market.OrderEvents.OfType<JobQueuedV8>().Single();
+        Assert.That((queued.Port, queued.Endpoint, queued.Network, queued.Sites, queued.ImageBytes), Is.EqualTo(((int?)11434, "https://order.run.synion.io", "sites", (IList<string>?)["registry.ollama.ai"], (long?)500L)));
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV7>(), Is.Empty);
+        Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>().Count(), Is.EqualTo(1));
     }
 
     [Test]

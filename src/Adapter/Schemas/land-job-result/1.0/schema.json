@@ -6,9 +6,9 @@
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id." },
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account." },
-    "Name": { "type": "string", "pattern": "^[A-Za-z0-9_\\-][A-Za-z0-9._\\-]*$", "minLength": 1, "maxLength": 200, "description": "The file's name in /land." },
+    "Name": { "type": "string", "pattern": "^[A-Za-z0-9_\\-][A-Za-z0-9._\\-]*$(?!\\n)", "minLength": 1, "maxLength": 200, "description": "The file's name in /land." },
     "Bytes": { "type": "integer", "minimum": 0, "description": "The object's size, read from the store." },
-    "Sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The file's SHA-256 as the node read it, in lowercase hex." }
+    "Sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)", "description": "The file's SHA-256 as the node read it, in lowercase hex." }
   },
   "required": ["CorrelationId", "TenantId", "Name", "Bytes", "Sha256"],
   "additionalProperties": false,
