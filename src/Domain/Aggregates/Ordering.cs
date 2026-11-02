@@ -68,7 +68,8 @@ public class Ordering : AggregateBase
         "its inputs need more disk than the node has free",
         "the node could not make the order's disk",
         "this node does not offer the network its placement named",
-        "the node could not open the order's network"
+        "the node could not open the order's network",
+        "this node does not land an order's results as its placement asked"
     };
     /// <summary>The network an order may ask for: the sites the platform lists. An order that asks for none has no network at all.</summary>
     public const string NetworkSites = "sites";

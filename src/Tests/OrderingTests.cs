@@ -587,6 +587,17 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_order_placed_to_land_on_a_node_that_no_longer_lands_is_queued_again()
+    {
+        _market.NodeUp();
+        NodeUp("lab-b");
+        _market.OrderPlaced();
+        FailedByNode("f-fail", "this node does not land an order's results as its placement asked");
+
+        Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>().Single().Attempt, Is.EqualTo(2));
+    }
+
+    [Test]
     public void An_order_its_nodes_fail_three_times_ends_saying_nothing_was_billed_and_to_order_again()
     {
         _market.NodeUp();
