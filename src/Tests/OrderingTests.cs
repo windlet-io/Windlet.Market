@@ -425,6 +425,86 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_order_with_a_port_is_taken_on_the_seventh_version_with_its_endpoint_and_no_network()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 1000L, ["Port"] = 8080, ["Endpoint"] = "https://order.run.synion.io", ["Sites"] = new List<string> { "pypi.org" }
+        });
+        var queued = _market.OrderEvents.OfType<JobQueuedV7>().Single();
+        Assert.That((queued.Port, queued.Endpoint, queued.Network, queued.Sites, queued.DiskBytes), Is.EqualTo((8080, "https://order.run.synion.io", (string?)null, (IList<string>?)null, 1000L)));
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV6>(), Is.Empty);
+    }
+
+    [Test]
+    public void An_order_with_a_port_and_a_network_keeps_both_with_its_sites_and_inputs()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 1000L, ["ImageBytes"] = 500L, ["Port"] = 11434, ["Endpoint"] = "https://order.run.synion.io", ["Network"] = "sites", ["Sites"] = new List<string> { "registry.ollama.ai" },
+            ["Inputs"] = new List<string> { "data/" },
+            ["ResolvedInputs"] = new List<object> { new Dictionary<string, object> { ["Key"] = "data/a.csv", ["Bytes"] = 10L } }
+        });
+        var queued = _market.OrderEvents.OfType<JobQueuedV7>().Single();
+        Assert.That((queued.Port, queued.Network, queued.Sites, queued.ImageBytes), Is.EqualTo((11434, "sites", (IList<string>?)["registry.ollama.ai"], (long?)500L)));
+        Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>().Count(), Is.EqualTo(1));
+    }
+
+    [TestCase(1000L, 8080, null)]
+    [TestCase(null, 8080, "https://order.run.synion.io")]
+    public void A_port_with_no_disk_or_no_endpoint_is_no_order(long? disk, int port, string? endpoint)
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = disk, ["Port"] = port, ["Endpoint"] = endpoint });
+        Assert.That(_market.OrderEvents, Is.Empty);
+    }
+
+    [TestCase(1023)]
+    [TestCase(65536)]
+    [TestCase(0)]
+    public void A_port_outside_what_an_unprivileged_job_binds_is_refused_and_is_no_order(int port)
+    {
+        Assert.Throws<ArgumentException>(() => _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 1000L, ["Port"] = port, ["Endpoint"] = "https://order.run.synion.io"
+        }));
+        Assert.That(_market.OrderEvents, Is.Empty);
+    }
+
+    [Test]
+    public void Listening_is_one_fact_told_once_after_the_job_started_and_never_a_nodes_plain_fact()
+    {
+        _market.NodeUp();
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1000L, ["Port"] = 8080, ["Endpoint"] = "https://order.run.synion.io" });
+        _market.Place();
+        _market.Fact("JobListening", "f-early");
+        Assert.That(_market.OrderEvents.OfType<JobListeningV1>(), Is.Empty, "not started");
+
+        _market.Fact("JobStarted", "f-start");
+        _market.Fact("JobListening", "f-listening");
+        _market.Fact("JobListening", "f-listening");
+        _market.Fact("JobListening", "f-listening-again");
+
+        var listening = _market.OrderEvents.OfType<JobListeningV1>().Single();
+        Assert.That((listening.FactId, listening.Port), Is.EqualTo(("f-listening", 8080)));
+        Assert.That(_market.OrderEvents.OfType<NodeFactReportedV1>().Select(f => f.FactType), Does.Not.Contain("JobListening"));
+    }
+
+    [Test]
+    public void An_order_with_no_port_never_listens_and_an_ended_one_no_longer_does()
+    {
+        _market.NodeUp();
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1000L });
+        _market.Place();
+        _market.Fact("JobStarted", "f-start");
+        _market.Fact("JobListening", "f-listening");
+        Assert.That(_market.OrderEvents.OfType<JobListeningV1>(), Is.Empty, "no port");
+
+        _market.Fact("JobFinished", "f-end");
+        _market.Fact("JobListening", "f-late");
+        Assert.That(_market.OrderEvents.OfType<JobListeningV1>(), Is.Empty, "ended");
+    }
+
+    [Test]
     public void An_order_with_its_images_size_and_no_disk_is_placed_without_one()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["ImageBytes"] = 1_000_000L });

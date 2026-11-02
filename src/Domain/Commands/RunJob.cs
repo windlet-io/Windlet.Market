@@ -28,6 +28,10 @@ public class RunJob : Command
     public string? Network { get; set; }
     /// <summary>The sites the platform lets a job reach, written by the edge; null without a network.</summary>
     public List<string>? Sites { get; set; }
+    /// <summary>The one port the job answers on, reached through the platform's gateway; null when it answers on none.</summary>
+    public int? Port { get; set; }
+    /// <summary>The address the gateway answers the order at, written by the edge when it asks for a port; null without one.</summary>
+    public string? Endpoint { get; set; }
     public List<string>? Inputs { get; set; }
     public List<InputObject>? ResolvedInputs { get; set; }
     public decimal PricePerSecond { get; set; }

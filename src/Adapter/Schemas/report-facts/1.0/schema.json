@@ -17,7 +17,7 @@
           "specversion": { "type": "string" },
           "id": { "type": "string", "minLength": 1, "maxLength": 128 },
           "source": { "type": "string", "minLength": 1, "maxLength": 256 },
-          "type": { "type": "string", "enum": ["ImagePulling", "ImagePulled", "InputsFetched", "JobStarted", "JobFinished", "JobFailed", "JobStopped"] },
+          "type": { "type": "string", "enum": ["ImagePulling", "ImagePulled", "InputsFetched", "JobStarted", "JobListening", "JobFinished", "JobFailed", "JobStopped"] },
           "time": { "type": "string", "maxLength": 64 },
           "correlationid": { "type": "string", "maxLength": 128 },
           "datacontenttype": { "type": "string" },

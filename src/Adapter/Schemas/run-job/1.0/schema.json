@@ -18,6 +18,8 @@
     "ImageBytes": { "type": ["integer", "null"], "minimum": 1, "description": "The image's layers as the platform's registry holds them (their compressed size), written by the edge when the image is there; null when it is elsewhere. The market's process manager never places the order on a node whose image bound is below it." },
     "Network": { "type": ["string", "null"], "enum": ["sites", null], "description": "What the order asked to reach: sites, the ones Sites names; null for no network at all. It needs a disk, for what the job downloads." },
     "Sites": { "type": ["array", "null"], "items": { "type": "string", "minLength": 1, "maxLength": 253 }, "maxItems": 64, "description": "The sites the platform lets a job reach, written by the edge from its jobs.allowed_sites setting when the order was taken." },
+    "Port": { "type": ["integer", "null"], "minimum": 1024, "maximum": 65535, "description": "The one port the job answers on, reached through the platform's gateway; null when it answers on none. It needs a disk and an Endpoint." },
+    "Endpoint": { "type": ["string", "null"], "minLength": 1, "maxLength": 256, "description": "The address the gateway answers the order at, written by the edge when the order asks for a port." },
     "Inputs": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 100, "description": "The inputs as the renter named them: keys, prefixes ending in / and orders/<order>/, at most 100." },
     "ResolvedInputs": {
       "type": "array",

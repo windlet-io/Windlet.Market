@@ -24,7 +24,7 @@ public class Ordering : AggregateBase
 
     /// <summary>The facts a node tells about an order, best-peer's types.</summary>
     public static readonly IReadOnlySet<string> FactTypes = new HashSet<string>(StringComparer.Ordinal)
-        { "ImagePulling", "ImagePulled", "InputsFetched", "JobStarted", "JobFinished", "JobFailed", "JobStopped" };
+        { "ImagePulling", "ImagePulled", "InputsFetched", "JobStarted", "JobListening", "JobFinished", "JobFailed", "JobStopped" };
 
     /// <summary>Why the market fails an order: fail-job's Why.</summary>
     public static class Why
@@ -72,6 +72,10 @@ public class Ordering : AggregateBase
     };
     /// <summary>The network an order may ask for: the sites the platform lists. An order that asks for none has no network at all.</summary>
     public const string NetworkSites = "sites";
+    /// <summary>The ports an order may ask to answer on: the job runs as an unprivileged user, which binds none below these.</summary>
+    public const int LowestPort = 1024;
+    public const int HighestPort = 65535;
+    public const int EndpointMaxLength = 256;
     public const string UnconfirmedSuffix = "; the node did not confirm in time";
 
     public const string OutputPending = "pending";
@@ -95,6 +99,8 @@ public class Ordering : AggregateBase
     /// <summary>Why the node was asked to stop the order; null until it is.</summary>
     private string? _stopping;
     private long? _diskBytes;
+    private int? _port;
+    private bool _listening;
     private bool _started;
     private int _attempt = 1;
     private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
@@ -111,6 +117,7 @@ public class Ordering : AggregateBase
         RegisterTransition<JobQueuedV3>(Apply);
         RegisterTransition<JobQueuedV4>(Apply);
         RegisterTransition<JobQueuedV6>(Apply);
+        RegisterTransition<JobQueuedV7>(Apply);
         RegisterTransition<InputsResolvedV1>(_ => { });
         RegisterTransition<JobPlacedV1>(Apply);
         RegisterTransition<JobPlacedV2>(Apply);
@@ -120,6 +127,7 @@ public class Ordering : AggregateBase
         RegisterTransition<OutputForgottenV1>(_ => _output = OutputForgotten);
         RegisterTransition<JobStoppingV1>(Apply);
         RegisterTransition<NodeFactReportedV1>(Apply);
+        RegisterTransition<JobListeningV1>(Apply);
         RegisterTransition<JobFailedV1>(Apply);
         RegisterTransition<JobRequeuedV1>(Apply);
         RegisterTransition<JobStoppedV1>(Apply);
@@ -157,6 +165,15 @@ public class Ordering : AggregateBase
         _diskBytes = evt.DiskBytes;
     }
 
+    private void Apply(JobQueuedV7 evt)
+    {
+        _id = evt.Metadata["$correlationId"];
+        _tenantId = evt.TenantId;
+        _phase = Queued;
+        _diskBytes = evt.DiskBytes;
+        _port = evt.Port;
+    }
+
     private void Apply(JobQueuedV4 evt)
     {
         _id = evt.Metadata["$correlationId"];
@@ -177,6 +194,12 @@ public class Ordering : AggregateBase
         if (evt.FactType == "JobStarted") _started = true;
         if (evt.FactType is "JobFinished" or "JobStopped" && _started && _diskBytes is not null) _output = OutputPending;
         _phase = PhaseAfter(_phase, evt.FactType);
+    }
+
+    private void Apply(JobListeningV1 evt)
+    {
+        _factIds.Add(evt.FactId);
+        _listening = true;
     }
 
     private void Apply(JobFailedV1 evt) => _phase = Ended;
@@ -218,12 +241,20 @@ public class Ordering : AggregateBase
         if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0 || cmd.ImageBytes <= 0) return;
         if (cmd.Network is not (null or NetworkSites)) return;
         if (cmd.Network is NetworkSites && (cmd.DiskBytes is null || cmd.Sites is not { Count: > 0 })) return;
+        if (cmd.Port is { } asked && (asked is < LowestPort or > HighestPort || cmd.DiskBytes is null || string.IsNullOrWhiteSpace(cmd.Endpoint) || cmd.Endpoint.Length > EndpointMaxLength)) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
         var senderId = cmd.Metadata.TryGetValue("sender-id", out var sid) ? sid : null;
         var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
-        if (cmd.Network is { } network)
+        if (cmd.Port is { } port)
+        {
+            RaiseEvent(new JobQueuedV7(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
+                cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes!.Value, cmd.ImageBytes, cmd.Inputs ?? [], cmd.Network, cmd.Network is null ? null : cmd.Sites, port, cmd.Endpoint!, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+            if (cmd.ResolvedInputs is { Count: > 0 } resolved)
+                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        }
+        else if (cmd.Network is { } network)
         {
             RaiseEvent(new JobQueuedV6(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
                 cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes!.Value, cmd.ImageBytes, cmd.Inputs ?? [], network, cmd.Sites!, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
@@ -355,7 +386,13 @@ public class Ordering : AggregateBase
         if (!IsLive || !string.Equals(_nodeId, nodeId, StringComparison.Ordinal)) return;
         if (string.IsNullOrWhiteSpace(factId) || !FactTypes.Contains(factType) || _factIds.Contains(factId)) return;
         if (factType == "InputsFetched" && _started) return;
+        if (factType == "JobListening" && (_port is null || !_started || _listening)) return;
         var now = CommandTime.AppliesOf(metadata) ?? utcNow;
+        if (factType == "JobListening")
+        {
+            RaiseEvent(new JobListeningV1(nodeId, factId, _port!.Value, now, new Dictionary<string, string>(metadata) { ["$correlationId"] = _id, ["tenant-id"] = _tenantId }));
+            return;
+        }
         if (factType == "JobFailed" && !_started && _stopping is null && NodeSideReason(fact) is { } reason)
         {
             FailedOnTheNode(reason, factId, now, metadata);
