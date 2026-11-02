@@ -207,7 +207,7 @@ public class Ordering : AggregateBase
     {
         _factIds.Add(evt.FactId);
         if (evt.FactType == "JobStarted") _started = true;
-        if (evt.FactType is "JobFinished" or "JobStopped" && _started && _diskBytes is not null) _output = OutputPending;
+        if ((evt.FactType is "JobFinished" or "JobStopped" || OutputFollows(evt)) && _started && _diskBytes is not null) _output = OutputPending;
         _phase = PhaseAfter(_phase, evt.FactType);
     }
 
@@ -460,6 +460,21 @@ public class Ordering : AggregateBase
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (_output != OutputStored || !Ours(cmd.TenantId)) return;
         RaiseEvent(new OutputForgottenV1(CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
+    }
+
+    /// <summary>A node that lives on past its job's failure says it still stores what the job left; one that is stopping, restarted or on an earlier build says nothing and stores nothing.</summary>
+    private static bool OutputFollows(NodeFactReportedV1 evt)
+    {
+        if (evt.FactType != "JobFailed") return false;
+        try
+        {
+            return System.Text.Json.Nodes.JsonNode.Parse(evt.Fact)?["data"]?["output_follows"] is System.Text.Json.Nodes.JsonValue value
+                && value.TryGetValue<bool>(out var follows) && follows;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
     }
 
     private static string? NodeSideReason(string fact)

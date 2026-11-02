@@ -803,6 +803,21 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_output_is_expected_after_a_failure_only_when_the_node_says_it_follows()
+    {
+        Started();
+        _market.Fact("JobFailed", "f-end", new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId, ["reason"] = "the container engine says its container failed", ["output_follows"] = true });
+        _market.Send("store-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputsStoredV1>().ToList(), Has.Count.EqualTo(1));
+
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        _market.Place(Second);
+        _market.Fact("JobFailed", "f-unstarted", new Dictionary<string, object?> { ["job"] = Second, ["output_follows"] = true });
+        _market.Send("store-job-output", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        Assert.That(_market.Stream(Second).OfType<OutputsStoredV1>(), Is.Empty, "it never started: its word changes nothing");
+    }
+
+    [Test]
     public void A_stop_the_node_never_confirmed_after_the_start_leaves_an_output_pending_for_the_process_manager_to_fail()
     {
         Started();
