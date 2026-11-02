@@ -452,9 +452,10 @@ public class OrderingTests
 
     [TestCase(1000L, 8080, null)]
     [TestCase(null, 8080, "https://order.run.synion.io")]
-    public void A_port_with_no_disk_or_no_endpoint_is_no_order(long? disk, int port, string? endpoint)
+    public void A_port_with_no_disk_or_no_endpoint_is_refused_naming_it_and_is_no_order(long? disk, int port, string? endpoint)
     {
-        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = disk, ["Port"] = port, ["Endpoint"] = endpoint });
+        var refused = Assert.Throws<ArgumentException>(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = disk, ["Port"] = port, ["Endpoint"] = endpoint }));
+        Assert.That(refused!.Message, Does.Contain(disk is null ? "DiskBytes" : "Endpoint"));
         Assert.That(_market.OrderEvents, Is.Empty);
     }
 
