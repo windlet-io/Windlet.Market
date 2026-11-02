@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LandJobResult",
+  "description": "Records that one file an order's job moved into /land is stored on the account's storage, sent with the platform's credential by the edge once it has completed the node's upload and read the object's size. Only for an order that asked to land its results, whatever its phase, since a file may finish uploading as the order ends; the same name twice appends nothing. Produces: ResultLandedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account." },
+    "Name": { "type": "string", "pattern": "^[A-Za-z0-9_\\-][A-Za-z0-9._\\-]*$", "minLength": 1, "maxLength": 200, "description": "The file's name in /land." },
+    "Bytes": { "type": "integer", "minimum": 0, "description": "The object's size, read from the store." },
+    "Sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The file's SHA-256 as the node read it, in lowercase hex." }
+  },
+  "required": ["CorrelationId", "TenantId", "Name", "Bytes", "Sha256"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "platform"
+}

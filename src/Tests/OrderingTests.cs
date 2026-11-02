@@ -697,6 +697,58 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_order_that_asks_to_land_its_results_says_so_beside_its_queued_fact_and_one_that_does_not_is_unchanged()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true });
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second, ["DiskBytes"] = 1024L });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_market.OrderEvents.OfType<LandingAskedV1>().Single().AskedAt, Is.EqualTo(MarketHarness.Start));
+            Assert.That(_market.OrderEvents.OfType<JobQueuedV3>().ToList(), Has.Count.EqualTo(1), "the same queued fact as any order with a disk");
+            Assert.That(_market.Stream(Second).OfType<LandingAskedV1>(), Is.Empty);
+        });
+    }
+
+    [Test]
+    public void An_order_that_lands_with_no_disk_is_refused_by_its_schema()
+    {
+        Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["Land"] = true }), Throws.ArgumentException.With.Message.Contains("DiskBytes"));
+
+        Assert.That(_market.OrderEvents, Is.Empty);
+    }
+
+    [Test]
+    public void A_landed_file_is_one_fact_for_its_name_on_an_order_that_asked_and_stands_after_the_order_ends()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true });
+        _market.Place();
+
+        _market.Send("land-job-result");
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Bytes"] = 9L });
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "other.mp4", ["TenantId"] = "acct-eve" });
+        _market.Fact("JobFailed", "f-fail", new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId });
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "last.mp4" });
+
+        var landed = _market.OrderEvents.OfType<ResultLandedV1>().ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(landed.Select(l => l.Name), Is.EqualTo(new[] { "clip-0001.mp4", "last.mp4" }), "a redelivery adds nothing, another account's adds nothing, and a file finishing after the end still lands");
+            Assert.That((landed[0].Bytes, landed[0].Sha256), Is.EqualTo((4096L, "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")));
+        });
+    }
+
+    [Test]
+    public void An_order_that_did_not_ask_lands_nothing()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L });
+
+        _market.Send("land-job-result");
+
+        Assert.That(_market.OrderEvents.OfType<ResultLandedV1>(), Is.Empty);
+    }
+
+    [Test]
     public void An_output_is_expected_after_a_stop_and_not_after_a_failure_or_a_stop_before_the_start()
     {
         Started();

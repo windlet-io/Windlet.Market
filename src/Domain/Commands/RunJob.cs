@@ -32,6 +32,8 @@ public class RunJob : Command
     public int? Port { get; set; }
     /// <summary>The address the gateway answers the order at, written by the edge when it asks for a port; null without one.</summary>
     public string? Endpoint { get; set; }
+    /// <summary>Whether what the job moves into /land reaches the account's storage as it runs (spec#218).</summary>
+    public bool? Land { get; set; }
     public List<string>? Inputs { get; set; }
     public List<InputObject>? ResolvedInputs { get; set; }
     public decimal PricePerSecond { get; set; }

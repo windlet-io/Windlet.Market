@@ -20,6 +20,7 @@
     "Sites": { "type": ["array", "null"], "items": { "type": "string", "minLength": 1, "maxLength": 253 }, "maxItems": 64, "description": "The sites the platform lets a job reach, written by the edge from its jobs.allowed_sites setting when the order was taken." },
     "Port": { "type": ["integer", "null"], "minimum": 1024, "maximum": 65535, "description": "The one port the job answers on, reached through the platform's gateway; null when it answers on none. It needs a disk and an Endpoint." },
     "Endpoint": { "type": ["string", "null"], "minLength": 1, "maxLength": 256, "description": "The address the gateway answers the order at, written by the edge when the order asks for a port." },
+    "Land": { "type": ["boolean", "null"], "description": "Whether what the job moves into /land reaches the account's storage as it runs (spec#218). It needs a disk." },
     "Inputs": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 100, "description": "The inputs as the renter named them: keys, prefixes ending in / and orders/<order>/, at most 100." },
     "ResolvedInputs": {
       "type": "array",
@@ -45,6 +46,7 @@
     "properties": { "DiskBytes": { "type": "integer" }, "Sites": { "type": "array", "minItems": 1 } }
   },
   "allOf": [
+    { "if": { "properties": { "Land": { "const": true } }, "required": ["Land"] }, "then": { "required": ["DiskBytes"], "properties": { "DiskBytes": { "type": "integer" } } } },
     {
       "if": { "properties": { "Port": { "type": "integer" } }, "required": ["Port"] },
       "then": {

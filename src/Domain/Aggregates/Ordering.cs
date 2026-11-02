@@ -101,6 +101,8 @@ public class Ordering : AggregateBase
     private long? _diskBytes;
     private int? _port;
     private bool _listening;
+    private bool _lands;
+    private readonly HashSet<string> _landed = new(StringComparer.Ordinal);
     private bool _started;
     private int _attempt = 1;
     private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
@@ -128,6 +130,8 @@ public class Ordering : AggregateBase
         RegisterTransition<JobStoppingV1>(Apply);
         RegisterTransition<NodeFactReportedV1>(Apply);
         RegisterTransition<JobListeningV1>(Apply);
+        RegisterTransition<LandingAskedV1>(_ => _lands = true);
+        RegisterTransition<ResultLandedV1>(evt => _landed.Add(evt.Name));
         RegisterTransition<JobFailedV1>(Apply);
         RegisterTransition<JobRequeuedV1>(Apply);
         RegisterTransition<JobStoppedV1>(Apply);
@@ -241,6 +245,7 @@ public class Ordering : AggregateBase
         if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0 || cmd.ImageBytes <= 0) return;
         if (cmd.Network is not (null or NetworkSites)) return;
         if (cmd.Network is NetworkSites && (cmd.DiskBytes is null || cmd.Sites is not { Count: > 0 })) return;
+        if (cmd.Land == true && cmd.DiskBytes is null) return;
         if (cmd.Port is { } asked && (asked is < LowestPort or > HighestPort || cmd.DiskBytes is null || string.IsNullOrWhiteSpace(cmd.Endpoint) || cmd.Endpoint.Length > EndpointMaxLength)) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
@@ -281,6 +286,16 @@ public class Ordering : AggregateBase
         else
             RaiseEvent(new JobQueuedV1(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
                 cmd.ComputeVersion, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+        if (cmd.Land == true) RaiseEvent(new LandingAskedV1(now, cmd.Metadata));
+    }
+
+    /// <summary>One file of an order that asked to land its results is stored. Whatever the order's phase, since a file may finish uploading as it ends; the same name twice adds nothing.</summary>
+    public void LandResult(LandJobResult cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!_lands || !Ours(cmd.TenantId) || cmd.Bytes < 0 || string.IsNullOrEmpty(cmd.Name) || _landed.Contains(cmd.Name)) return;
+        RaiseEvent(new ResultLandedV1(cmd.Name, cmd.Bytes, cmd.Sha256, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
     }
 
     /// <summary>

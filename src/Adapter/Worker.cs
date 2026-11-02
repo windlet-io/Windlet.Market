@@ -76,6 +76,7 @@ public class Worker
             StopOverdueJob stopOverdue => OnOrder(stopOverdue.CorrelationId, nameof(StopOverdueJob), o => o.StopOverdue(stopOverdue, _options.UtcNow())),
             EndUnconfirmedStop endStop => OnOrder(endStop.CorrelationId, nameof(EndUnconfirmedStop), o => o.EndUnconfirmedStop(endStop, _options.UtcNow())),
             StoreJobOutput store => OnOrder(store.CorrelationId, nameof(StoreJobOutput), o => o.StoreOutput(store, _options.UtcNow())),
+            LandJobResult land => OnOrder(land.CorrelationId, nameof(LandJobResult), o => o.LandResult(land, _options.UtcNow())),
             FailJobOutput failOutput => OnOrder(failOutput.CorrelationId, nameof(FailJobOutput), o => o.FailOutput(failOutput, _options.UtcNow())),
             ForgetJobOutput forget => OnOrder(forget.CorrelationId, nameof(ForgetJobOutput), o => o.ForgetOutput(forget, _options.UtcNow())),
             RegisterNode registerNode => Handle(registerNode),
