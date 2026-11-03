@@ -47,7 +47,7 @@ public class Ordering : AggregateBase
     public const string NoOtherNodeReason = "no other node could take it after its node failed it, so nothing was billed: order it again later";
     /// <summary>What a smaller image can change and waiting cannot: the words for an order whose node had no room for its image.</summary>
     private const string SmallerImage = "get-menu's image_most_bytes says the largest image the nodes pull now, so order one that fits rather than this one again";
-    public const string NoRoomForImageReason = "the last node that tried it had no room for its image and no other could take it, so nothing was billed: " + SmallerImage;
+    public const string NoRoomForImageReason = "its image did not fit on the last node that tried it and no other could take it, so nothing was billed: " + SmallerImage;
     private static readonly IReadOnlySet<string> ImageTooLargeReasons = new HashSet<string>(StringComparer.Ordinal) { "the node has no room for its image", "its image is larger than the node allows" };
 
     /// <summary>The attempts an order has: the first placement and two more after a node fails it.</summary>
