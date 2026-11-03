@@ -829,6 +829,15 @@ public class OrderingTests
     }
 
     [Test]
+    public void A_fetch_reason_past_the_bound_never_queues_the_order_again_under_another_reason()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        _market.Place(Second);
+        _market.Fact("JobFailed", "f-long", new Dictionary<string, object?> { ["job"] = Second, ["reason"] = "its inputs were not fetched: " + new string('x', 600) });
+        Assert.That(_market.Stream(Second).OfType<JobRequeuedV1>(), Is.Empty);
+    }
+
+    [Test]
     public void A_stop_the_node_never_confirmed_after_the_start_leaves_an_output_pending_for_the_process_manager_to_fail()
     {
         Started();

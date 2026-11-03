@@ -484,7 +484,7 @@ public class Ordering : AggregateBase
         try
         {
             return System.Text.Json.Nodes.JsonNode.Parse(fact)?["data"]?["reason"] is System.Text.Json.Nodes.JsonValue value
-                && value.TryGetValue<string>(out var reason) && (NodeSideReasons.Contains(reason) || reason.StartsWith(InputNotFetchedPrefix, StringComparison.Ordinal)) ? Bounded(reason) : null;
+                && value.TryGetValue<string>(out var reason) && (NodeSideReasons.Contains(reason) || (reason.StartsWith(InputNotFetchedPrefix, StringComparison.Ordinal) && reason.Length <= ReasonMaxLength)) ? Bounded(reason) : null;
         }
         catch (System.Text.Json.JsonException)
         {

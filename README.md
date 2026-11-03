@@ -34,7 +34,7 @@ them to Windlet.Telemetry.
 
 **An order its node fails before it starts** (spec#160). A node's `JobFailed` before `JobStarted` for one of its own reasons
 (`Ordering.NodeSideReasons`: it stopped or restarted, its engine, device, disk, room or link let it down, its owner's registry
-list, its inputs), or market-pm's `node-lost` or `inputs-not-fetched` for such an order, is the node's failure and not the
+list, its inputs, or a reason that starts `its inputs were not fetched: ` and fits the reason's bound), or market-pm's `node-lost` or `inputs-not-fetched` for such an order, is the node's failure and not the
 order's: the order is `JobRequeuedV1`, queued again as its next attempt (2, then 3) with the node and the reason, and is never
 placed on that node again; that node's later facts count for nothing. Its client's stop, a start already told, or a reason that is
 the order's (its image not found, its container failed or ran out of memory) end it as before. A third such failure ends it with
