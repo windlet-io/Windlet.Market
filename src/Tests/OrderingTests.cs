@@ -818,6 +818,17 @@ public class OrderingTests
     }
 
     [Test]
+    public void A_fetch_that_says_which_input_failed_queues_the_order_again_with_that_reason()
+    {
+        const string reason = "its inputs were not fetched: input 2 of 3 (4 bytes): the store no longer has it: check get-storage and order it again with what is there";
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        _market.Place(Second);
+        _market.Fact("JobFailed", "f-fetch", new Dictionary<string, object?> { ["job"] = Second, ["reason"] = reason });
+        var requeued = _market.Stream(Second).OfType<JobRequeuedV1>().Single();
+        Assert.That((requeued.Reason, requeued.Attempt), Is.EqualTo((reason, 2)));
+    }
+
+    [Test]
     public void A_stop_the_node_never_confirmed_after_the_start_leaves_an_output_pending_for_the_process_manager_to_fail()
     {
         Started();

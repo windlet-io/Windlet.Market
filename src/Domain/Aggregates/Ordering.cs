@@ -39,6 +39,8 @@ public class Ordering : AggregateBase
     public const string NoNodeInTimeReason = "no node could take it before its deadline";
     public const string InputsNotFetchedReason = "its inputs were not fetched within storage.input_seconds";
     public const string PastDeadlineReason = "past its deadline_seconds";
+    /// <summary>What a node's reason starts with when it says which input failed and what to do: the reason is the node's side as the plain one is.</summary>
+    public const string InputNotFetchedPrefix = "its inputs were not fetched: ";
     public const string NoOtherNodeReason = "no other node could take it after its node failed it, so nothing was billed: order it again later";
 
     /// <summary>The attempts an order has: the first placement and two more after a node fails it.</summary>
@@ -482,7 +484,7 @@ public class Ordering : AggregateBase
         try
         {
             return System.Text.Json.Nodes.JsonNode.Parse(fact)?["data"]?["reason"] is System.Text.Json.Nodes.JsonValue value
-                && value.TryGetValue<string>(out var reason) && NodeSideReasons.Contains(reason) ? reason : null;
+                && value.TryGetValue<string>(out var reason) && (NodeSideReasons.Contains(reason) || reason.StartsWith(InputNotFetchedPrefix, StringComparison.Ordinal)) ? Bounded(reason) : null;
         }
         catch (System.Text.Json.JsonException)
         {
