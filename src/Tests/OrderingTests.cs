@@ -608,14 +608,29 @@ public class OrderingTests
         PlaceOn("lab-b");
         FailedByNode("f-b", "its image's pull made no progress within the node's bound, so the node gave it up", "lab-b");
         PlaceOn("lab-c");
-        FailedByNode("f-c", "the node has no room for its image", "lab-c");
+        FailedByNode("f-c", "the node could not make the order's disk", "lab-c");
 
         Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>().Select(r => (r.Attempt, r.Reason)), Is.EqualTo(new[]
         {
             (2, "the node that ran it was lost"), (3, "its image's pull made no progress within the node's bound, so the node gave it up")
         }));
         Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason,
-            Is.EqualTo("the node has no room for its image; it was placed on 3 nodes and none could run it, so nothing was billed: order it again later"));
+            Is.EqualTo("the node could not make the order's disk; it was placed on 3 nodes and none could run it, so nothing was billed: order it again later"));
+    }
+
+    [Test]
+    public void An_order_whose_last_node_had_no_room_for_its_image_ends_saying_to_order_a_smaller_one()
+    {
+        _market.NodeUp();
+        NodeUp("lab-b");
+        NodeUp("lab-c");
+        _market.OrderPlaced();
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost" });
+        PlaceOn("lab-b");
+        FailedByNode("f-b", "the node has no room for its image", "lab-b");
+        PlaceOn("lab-c");
+        FailedByNode("f-c", "the node has no room for its image", "lab-c");
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason, Does.Contain("image_most_bytes").And.Not.Contain("order it again later"));
     }
 
     [Test]
@@ -826,6 +841,18 @@ public class OrderingTests
         _market.Fact("JobFailed", "f-fetch", new Dictionary<string, object?> { ["job"] = Second, ["reason"] = reason });
         var requeued = _market.Stream(Second).OfType<JobRequeuedV1>().Single();
         Assert.That((requeued.Reason, requeued.Attempt), Is.EqualTo((reason, 2)));
+    }
+
+    [Test]
+    public void An_order_no_node_had_room_for_says_so_at_its_end_and_never_to_order_it_again_later()
+    {
+        const string noRoom = "the node has no room for its image";
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
+        _market.Place(Second);
+        _market.Fact("JobFailed", "f-room", new Dictionary<string, object?> { ["job"] = Second, ["reason"] = noRoom });
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second, ["Why"] = "no-node-in-time" });
+        var ended = _market.Stream(Second).OfType<JobFailedV1>().Single();
+        Assert.That(ended.Reason, Does.Contain("image_most_bytes").And.Not.Contain("order it again later"));
     }
 
     [Test]

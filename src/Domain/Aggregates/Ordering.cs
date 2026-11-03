@@ -45,6 +45,10 @@ public class Ordering : AggregateBase
     /// <summary>The most a fetch's reason may be and queue its order again: what its last attempt adds to it still fits the reason's bound.</summary>
     private const int InputNotFetchedMaxLength = 400;
     public const string NoOtherNodeReason = "no other node could take it after its node failed it, so nothing was billed: order it again later";
+    /// <summary>What a smaller image can change and waiting cannot: the words for an order whose node had no room for its image.</summary>
+    private const string SmallerImage = "get-menu's image_most_bytes says how large an image fits, so order a smaller one rather than this one again";
+    public const string NoRoomForImageReason = "no node that tried it had room for its image and no other could take it, so nothing was billed: " + SmallerImage;
+    private static readonly IReadOnlySet<string> ImageTooLargeReasons = new HashSet<string>(StringComparer.Ordinal) { "the node has no room for its image", "its image is larger than the node allows" };
 
     /// <summary>The attempts an order has: the first placement and two more after a node fails it.</summary>
     public const int MaxAttempts = 3;
@@ -110,6 +114,7 @@ public class Ordering : AggregateBase
     private bool _lands;
     private readonly HashSet<string> _landed = new(StringComparer.Ordinal);
     private bool _started;
+    private bool _imageTooLarge;
     private int _attempt = 1;
     private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
     private string? _output;
@@ -231,6 +236,7 @@ public class Ordering : AggregateBase
         _nodeId = null;
         _phase = Queued;
         _attempt = evt.Attempt;
+        _imageTooLarge = ImageTooLargeReasons.Contains(evt.Reason);
     }
 
     private void Apply(JobStoppedV1 evt)
@@ -384,7 +390,7 @@ public class Ordering : AggregateBase
         var reason = cmd.Why switch
         {
             Why.NodeLost when Placed => NodeLostReason,
-            Why.NoNodeInTime when !Placed => _attempt > 1 ? NoOtherNodeReason : NoNodeInTimeReason,
+            Why.NoNodeInTime when !Placed => _attempt > 1 ? (_imageTooLarge ? NoRoomForImageReason : NoOtherNodeReason) : NoNodeInTimeReason,
             Why.InputsNotFetched when Placed && !_started => InputsNotFetchedReason,
             _ => null
         };
@@ -400,7 +406,7 @@ public class Ordering : AggregateBase
         if (_attempt < MaxAttempts)
             RaiseEvent(new JobRequeuedV1(_nodeId!, factId, reason, _attempt + 1, now, Metadata(metadata)));
         else
-            RaiseEvent(new JobFailedV1(Bounded($"{reason}; it was placed on {_attempt} nodes and none could run it, so nothing was billed: order it again later"), now, Metadata(metadata)));
+            RaiseEvent(new JobFailedV1(Bounded($"{reason}; it was placed on {_attempt} nodes and none could run it, so nothing was billed: {(ImageTooLargeReasons.Contains(reason) ? SmallerImage : "order it again later")}"), now, Metadata(metadata)));
     }
 
     /// <summary>The process manager ends an order whose node was asked to stop it and did not confirm within the grace.</summary>

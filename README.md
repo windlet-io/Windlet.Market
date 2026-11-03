@@ -39,7 +39,7 @@ order's: the order is `JobRequeuedV1`, queued again as its next attempt (2, then
 placed on that node again; that node's later facts count for nothing. Its client's stop, a start already told, or a reason that is
 the order's (its image not found, its container failed or ran out of memory) end it as before. A third such failure ends it with
 `JobFailedV1`, the node's reason followed by "it was placed on 3 nodes and none could run it, so nothing was billed: order it
-again later"; a requeued order no node takes before its deadline ends with "no other node could take it after its node failed it,
+again later"; (for no room for its image or an image past the node's bound, get-menu's `image_most_bytes` and to order a smaller one, in place of ordering again later); a requeued order no node takes before its deadline ends with "no other node could take it after its node failed it,
 so nothing was billed: order it again later".
 
 The process manager's commands are platform-scope (`x-scope: platform`): only the platform credential sends them, through
