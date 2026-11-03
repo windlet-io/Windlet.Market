@@ -833,7 +833,7 @@ public class OrderingTests
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
         _market.Place(Second);
-        _market.Fact("JobFailed", "f-long", new Dictionary<string, object?> { ["job"] = Second, ["reason"] = "its inputs were not fetched: " + new string('x', 600) });
+        _market.Fact("JobFailed", "f-long", new Dictionary<string, object?> { ["job"] = Second, ["reason"] = "its inputs were not fetched: " + new string('x', 400) });
         Assert.That(_market.Stream(Second).OfType<JobRequeuedV1>(), Is.Empty);
     }
 

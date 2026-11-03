@@ -41,6 +41,9 @@ public class Ordering : AggregateBase
     public const string PastDeadlineReason = "past its deadline_seconds";
     /// <summary>What a node's reason starts with when it says which input failed and what to do: the reason is the node's side as the plain one is.</summary>
     public const string InputNotFetchedPrefix = "its inputs were not fetched: ";
+
+    /// <summary>The most a fetch's reason may be and queue its order again: what its last attempt adds to it still fits the reason's bound.</summary>
+    private const int InputNotFetchedMaxLength = 400;
     public const string NoOtherNodeReason = "no other node could take it after its node failed it, so nothing was billed: order it again later";
 
     /// <summary>The attempts an order has: the first placement and two more after a node fails it.</summary>
@@ -484,7 +487,7 @@ public class Ordering : AggregateBase
         try
         {
             return System.Text.Json.Nodes.JsonNode.Parse(fact)?["data"]?["reason"] is System.Text.Json.Nodes.JsonValue value
-                && value.TryGetValue<string>(out var reason) && (NodeSideReasons.Contains(reason) || (reason.StartsWith(InputNotFetchedPrefix, StringComparison.Ordinal) && reason.Length <= ReasonMaxLength)) ? Bounded(reason) : null;
+                && value.TryGetValue<string>(out var reason) && (NodeSideReasons.Contains(reason) || (reason.StartsWith(InputNotFetchedPrefix, StringComparison.Ordinal) && InputText.Sanitise(reason, InputNotFetchedMaxLength) is not null)) ? Bounded(reason) : null;
         }
         catch (System.Text.Json.JsonException)
         {
