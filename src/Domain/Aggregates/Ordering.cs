@@ -108,6 +108,8 @@ public class Ordering : AggregateBase
     private string? _nodeId;
     /// <summary>Why the node was asked to stop the order; null until it is.</summary>
     private string? _stopping;
+    /// <summary>When it was asked: a stop its node never confirms is billed up to here, never through the grace.</summary>
+    private DateTime? _stopAskedAt;
     private long? _diskBytes;
     private int? _port;
     private bool _listening;
@@ -230,7 +232,11 @@ public class Ordering : AggregateBase
 
     private void Apply(JobPlacedV2 evt) => _nodeId = evt.NodeId;
 
-    private void Apply(JobStoppingV1 evt) => _stopping = evt.Reason;
+    private void Apply(JobStoppingV1 evt)
+    {
+        _stopping = evt.Reason;
+        _stopAskedAt = evt.AskedAt;
+    }
 
     private void Apply(NodeFactReportedV1 evt)
     {
@@ -450,7 +456,7 @@ public class Ordering : AggregateBase
         if (!IsLive || _stopping is null || !Ours(cmd.TenantId)) return;
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         RaiseEvent(new JobStoppedV1(Bounded(_stopping + UnconfirmedSuffix), now, Metadata(cmd.Metadata)));
-        Meter(RunMeteredV1.Client, now, cmd.Metadata);
+        Meter(RunMeteredV1.Client, now, cmd.Metadata, billedUntil: _stopAskedAt);
     }
 
     /// <summary>
@@ -486,20 +492,23 @@ public class Ordering : AggregateBase
     /// </summary>
     private string CauseOf(string factType, string fact) => factType switch
     {
-        "JobStopped" => _stopping is null ? RunMeteredV1.Node : RunMeteredV1.Client,
+        "JobStopped" when _stopping is not null => RunMeteredV1.Client,
+        "JobStopped" when _started => RunMeteredV1.Node,
         "JobFailed" when _started && NodeSideReason(fact) is not null => RunMeteredV1.Node,
         _ => RunMeteredV1.Job
     };
 
     /// <summary>
     /// The order's end, metered in the same append (behavioralstate/spec#201, decision 16): whole seconds from its start to its end,
-    /// billed at its receipt's price unless its node ended it, the amount rounded once to whole millionths. Raised only by an end,
-    /// and an order ends once, so it is metered once.
+    /// billed at its receipt's price unless its node ended it, and only up to <paramref name="billedUntil"/> when one is given (a
+    /// stop its node never confirmed, decision 19), the amount rounded once to whole millionths. Raised only by an end, and an order
+    /// ends once, so it is metered once.
     /// </summary>
-    private void Meter(string cause, DateTime endedAt, IDictionary<string, string> metadata)
+    private void Meter(string cause, DateTime endedAt, IDictionary<string, string> metadata, DateTime? billedUntil = null)
     {
-        var seconds = _startedAt is { } started ? Math.Max(0, (long)Math.Floor((endedAt - started).TotalSeconds)) : 0;
-        var billed = cause == RunMeteredV1.Node ? 0 : seconds;
+        long WholeSeconds(DateTime until) => _startedAt is { } started ? Math.Max(0, (long)Math.Floor((until - started).TotalSeconds)) : 0;
+        var seconds = WholeSeconds(endedAt);
+        var billed = cause == RunMeteredV1.Node ? 0 : Math.Min(seconds, billedUntil is { } until ? WholeSeconds(until) : seconds);
         var amount = (long)Math.Round(billed * _pricePerSecond * 1_000_000m, MidpointRounding.AwayFromZero);
         RaiseEvent(new RunMeteredV1(seconds, billed, cause, _pricePerSecond, amount, _currency, _nodeId, _startedAt, endedAt, Metadata(metadata)));
     }

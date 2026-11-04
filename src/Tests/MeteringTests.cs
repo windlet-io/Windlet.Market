@@ -103,6 +103,35 @@ public class MeteringTests
     }
 
     [Test]
+    public void A_stop_its_node_never_confirmed_is_billed_up_to_the_ask_and_not_through_the_grace()
+    {
+        Started();
+        _market.Advance(TimeSpan.FromSeconds(20));
+        _market.Send("stop-job");
+        _market.Advance(TimeSpan.FromSeconds(60));
+        _market.Send("end-unconfirmed-stop");
+        var metered = Metered();
+        Assert.That((metered.Seconds, metered.BilledSeconds, metered.Cause, metered.AmountMillionths), Is.EqualTo((80L, 20L, RunMeteredV1.Client, 8_000L)),
+            "it ran 80 s as the platform last knew it, and is billed the 20 s up to its client's stop");
+    }
+
+    [Test]
+    public void A_stop_nobody_asked_for_before_the_start_is_the_jobs_end_and_after_it_the_nodes()
+    {
+        _market.Fact("JobStopped", "fact-stopped-early");
+        Assert.That((Metered().Cause, Metered().Seconds), Is.EqualTo((RunMeteredV1.Job, 0L)), "nothing ran, so nothing is the node's fault to excuse");
+
+        var market = new MarketHarness();
+        market.NodeUp();
+        market.OrderPlaced();
+        market.Fact("JobStarted", "fact-started");
+        market.Advance(TimeSpan.FromSeconds(30));
+        market.Fact("JobStopped", "fact-stopped");
+        var later = market.OrderEvents.OfType<RunMeteredV1>().Single();
+        Assert.That((later.Cause, later.BilledSeconds), Is.EqualTo((RunMeteredV1.Node, 0L)));
+    }
+
+    [Test]
     public void An_order_that_never_started_is_metered_at_nothing()
     {
         var market = new MarketHarness();
