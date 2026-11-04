@@ -43,6 +43,8 @@ again later"; a requeued order no node takes before its deadline ends with "no o
 so nothing was billed: order it again later". When the last node's reason was no room for its image or an image past its bound,
 either ending names get-menu's `image_most_bytes` and says to order one that fits, in place of ordering it again later.
 
+**Every end is metered** (spec#201, decision 16). In the same append as an order's end, whatever ended it, `RunMeteredV1` records the whole seconds it ran from its node's `JobStarted` to its end on the platform's clock, the seconds billed, its `Cause` (`job`, `client` or `node`), its receipt's price and the amount billed in whole millionths of its currency, rounded once. An order ends once, so it is metered once; one that never started ran 0 seconds. **A job its node ends after its start bills nothing** (decision 14): market-pm's `node-lost`, a node's `JobFailed` for one of `NodeSideReasons`, or a `JobStopped` nobody asked for are `Cause: node`, with `BilledSeconds` 0. The end's own reason is kept as it is, since readers know a lost order by it. The renter's bill and a host's earning read this one fact.
+
 The process manager's commands are platform-scope (`x-scope: platform`): only the platform credential sends them, through
 Windlet.Api. Each carries what the decision needs and the market guards it on its own stream: an order placed once, failed
 for a reason that fits it (node-lost only once placed, no-node-in-time only before), asked to stop once, ended by the market

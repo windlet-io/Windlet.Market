@@ -114,6 +114,10 @@ public class Ordering : AggregateBase
     private bool _lands;
     private readonly HashSet<string> _landed = new(StringComparer.Ordinal);
     private bool _started;
+    /// <summary>When the node's JobStarted was recorded, on the platform's clock: what an order's metering counts from.</summary>
+    private DateTime? _startedAt;
+    private decimal _pricePerSecond;
+    private string _currency = string.Empty;
     private bool _imageTooLarge;
     private int _attempt = 1;
     private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
@@ -146,6 +150,7 @@ public class Ordering : AggregateBase
         RegisterTransition<JobFailedV1>(Apply);
         RegisterTransition<JobRequeuedV1>(Apply);
         RegisterTransition<JobStoppedV1>(Apply);
+        RegisterTransition<RunMeteredV1>(_ => { });
     }
 
     public static Ordering Create() => new();
@@ -155,6 +160,8 @@ public class Ordering : AggregateBase
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
         _phase = Queued;
+        _pricePerSecond = evt.PricePerSecond;
+        _currency = evt.Currency;
     }
 
     private void Apply(JobQueuedV2 evt)
@@ -162,6 +169,8 @@ public class Ordering : AggregateBase
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
         _phase = Queued;
+        _pricePerSecond = evt.PricePerSecond;
+        _currency = evt.Currency;
     }
 
     private void Apply(JobQueuedV3 evt)
@@ -169,6 +178,8 @@ public class Ordering : AggregateBase
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
         _phase = Queued;
+        _pricePerSecond = evt.PricePerSecond;
+        _currency = evt.Currency;
         _diskBytes = evt.DiskBytes;
     }
 
@@ -177,6 +188,8 @@ public class Ordering : AggregateBase
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
         _phase = Queued;
+        _pricePerSecond = evt.PricePerSecond;
+        _currency = evt.Currency;
         _diskBytes = evt.DiskBytes;
     }
 
@@ -185,6 +198,8 @@ public class Ordering : AggregateBase
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
         _phase = Queued;
+        _pricePerSecond = evt.PricePerSecond;
+        _currency = evt.Currency;
         _diskBytes = evt.DiskBytes;
         _port = evt.Port;
     }
@@ -194,6 +209,8 @@ public class Ordering : AggregateBase
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
         _phase = Queued;
+        _pricePerSecond = evt.PricePerSecond;
+        _currency = evt.Currency;
         _diskBytes = evt.DiskBytes;
         _port = evt.Port;
         _lands = evt.Land;
@@ -204,6 +221,8 @@ public class Ordering : AggregateBase
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
         _phase = Queued;
+        _pricePerSecond = evt.PricePerSecond;
+        _currency = evt.Currency;
         _diskBytes = evt.DiskBytes;
     }
 
@@ -216,7 +235,11 @@ public class Ordering : AggregateBase
     private void Apply(NodeFactReportedV1 evt)
     {
         _factIds.Add(evt.FactId);
-        if (evt.FactType == "JobStarted") _started = true;
+        if (evt.FactType == "JobStarted")
+        {
+            _started = true;
+            _startedAt ??= evt.ReportedAt;
+        }
         if ((evt.FactType is "JobFinished" or "JobStopped" || OutputFollows(evt)) && _started && _diskBytes is not null) _output = OutputPending;
         _phase = PhaseAfter(_phase, evt.FactType);
     }
@@ -358,7 +381,10 @@ public class Ordering : AggregateBase
         if (!IsLive || !Ours(cmd.TenantId)) return;
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         if (!Placed)
+        {
             RaiseEvent(new JobStoppedV1("stopped by its client", now, cmd.Metadata));
+            Meter(RunMeteredV1.Client, now, cmd.Metadata);
+        }
         else if (_stopping is null)
             RaiseEvent(new JobStoppingV1("stopped by its client", now > utcNow ? now : utcNow, cmd.Metadata));
     }
@@ -397,7 +423,11 @@ public class Ordering : AggregateBase
         if (reason is null) return;
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         if (Placed && !_started && _stopping is null) FailedOnTheNode(reason, null, now, cmd.Metadata);
-        else RaiseEvent(new JobFailedV1(reason, now, Metadata(cmd.Metadata)));
+        else
+        {
+            RaiseEvent(new JobFailedV1(reason, now, Metadata(cmd.Metadata)));
+            Meter(cmd.Why == Why.NodeLost && _started ? RunMeteredV1.Node : RunMeteredV1.Job, now, cmd.Metadata);
+        }
     }
 
     /// <summary>The node failed the order before its job started, for its own reason: queued again, or ended once it has had its attempts.</summary>
@@ -406,7 +436,10 @@ public class Ordering : AggregateBase
         if (_attempt < MaxAttempts)
             RaiseEvent(new JobRequeuedV1(_nodeId!, factId, reason, _attempt + 1, now, Metadata(metadata)));
         else
+        {
             RaiseEvent(new JobFailedV1(Bounded($"{reason}; it was placed on {_attempt} nodes and none could run it, so nothing was billed: {(ImageTooLargeReasons.Contains(reason) ? SmallerImage : "order it again later")}"), now, Metadata(metadata)));
+            Meter(RunMeteredV1.Job, now, metadata);
+        }
     }
 
     /// <summary>The process manager ends an order whose node was asked to stop it and did not confirm within the grace.</summary>
@@ -415,7 +448,9 @@ public class Ordering : AggregateBase
         Ensure.NotNull(cmd, nameof(cmd));
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (!IsLive || _stopping is null || !Ours(cmd.TenantId)) return;
-        RaiseEvent(new JobStoppedV1(Bounded(_stopping + UnconfirmedSuffix), CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
+        var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
+        RaiseEvent(new JobStoppedV1(Bounded(_stopping + UnconfirmedSuffix), now, Metadata(cmd.Metadata)));
+        Meter(RunMeteredV1.Client, now, cmd.Metadata);
     }
 
     /// <summary>
@@ -442,6 +477,31 @@ public class Ordering : AggregateBase
             return;
         }
         RaiseEvent(new NodeFactReportedV1(nodeId, factId, factType, fact, now, new Dictionary<string, string>(metadata) { ["$correlationId"] = _id, ["tenant-id"] = _tenantId }));
+        if (_phase == Ended) Meter(CauseOf(factType, fact), now, metadata);
+    }
+
+    /// <summary>
+    /// What a node's terminal fact says ended the order: the job's own end, its client's stop, or the node's own reason after the
+    /// start (a stop nobody asked for, or a failure the node names as its own), which bills nothing (behavioralstate/spec#201, decision 14).
+    /// </summary>
+    private string CauseOf(string factType, string fact) => factType switch
+    {
+        "JobStopped" => _stopping is null ? RunMeteredV1.Node : RunMeteredV1.Client,
+        "JobFailed" when _started && NodeSideReason(fact) is not null => RunMeteredV1.Node,
+        _ => RunMeteredV1.Job
+    };
+
+    /// <summary>
+    /// The order's end, metered in the same append (behavioralstate/spec#201, decision 16): whole seconds from its start to its end,
+    /// billed at its receipt's price unless its node ended it, the amount rounded once to whole millionths. Raised only by an end,
+    /// and an order ends once, so it is metered once.
+    /// </summary>
+    private void Meter(string cause, DateTime endedAt, IDictionary<string, string> metadata)
+    {
+        var seconds = _startedAt is { } started ? Math.Max(0, (long)Math.Floor((endedAt - started).TotalSeconds)) : 0;
+        var billed = cause == RunMeteredV1.Node ? 0 : seconds;
+        var amount = (long)Math.Round(billed * _pricePerSecond * 1_000_000m, MidpointRounding.AwayFromZero);
+        RaiseEvent(new RunMeteredV1(seconds, billed, cause, _pricePerSecond, amount, _currency, _nodeId, _startedAt, endedAt, Metadata(metadata)));
     }
 
     public void StoreOutput(StoreJobOutput cmd, DateTime utcNow)
