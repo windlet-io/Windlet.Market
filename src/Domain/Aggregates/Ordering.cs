@@ -287,6 +287,8 @@ public class Ordering : AggregateBase
         _tried.Add(evt.NodeId);
         if (evt.FactId is { } factId) _factIds.Add(factId);
         _nodeId = null;
+        // Off its card, an order by an offer or a filter is priced at the highest offer it accepts again until it is placed (spec#253).
+        if (_accepted is { Count: > 0 } accepted) _pricePerSecond = accepted.Max(a => a.PricePerSecond);
         _phase = Queued;
         _attempt = evt.Attempt;
         _imageTooLarge = ImageTooLargeReasons.Contains(evt.Reason);

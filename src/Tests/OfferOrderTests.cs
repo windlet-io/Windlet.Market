@@ -154,4 +154,17 @@ public class OfferOrderTests
         Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Single().Device, Is.EqualTo("gpu-0"));
         Assert.That(_market.OrderEvents.OfType<JobPlacedV3>(), Is.Empty);
     }
+
+    [Test]
+    public void A_filter_order_queued_again_off_its_card_is_priced_at_the_highest_accepted_until_it_is_placed_again()
+    {
+        _market.NodeUp();
+        _market.Send("run-job", ByFilter());
+        _market.Place(offer: "rtx-3090");
+        _market.Fact("JobFailed", "fact-failed", new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId, ["reason"] = "the node that ran it was restarted" });
+        _market.Send("stop-job");
+
+        Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>().ToList(), Has.Count.EqualTo(1));
+        Assert.That(_market.OrderEvents.OfType<RunMeteredV1>().Single().PricePerSecond, Is.EqualTo(0.00019m), "the card it left no longer prices it");
+    }
 }
