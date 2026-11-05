@@ -122,6 +122,8 @@ public class Ordering : AggregateBase
     private string _currency = string.Empty;
     private bool _imageTooLarge;
     private int _attempt = 1;
+    /// <summary>The offers an order by an offer or a filter accepts (spec#252), each at its queued price; null for an order by size.</summary>
+    private IList<AcceptedOffer>? _accepted;
     private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
     private string? _output;
     private readonly HashSet<string> _factIds = new(StringComparer.Ordinal);
@@ -142,6 +144,7 @@ public class Ordering : AggregateBase
         RegisterTransition<InputsResolvedV1>(_ => { });
         RegisterTransition<JobPlacedV1>(Apply);
         RegisterTransition<JobPlacedV2>(Apply);
+        RegisterTransition<JobPlacedV3>(Apply);
         RegisterTransition<OutputsStoredV1>(_ => _output = OutputStored);
         RegisterTransition<OutputListedV1>(_ => { });
         RegisterTransition<OutputFailedV1>(_ => _output = OutputFailed);
@@ -219,13 +222,14 @@ public class Ordering : AggregateBase
         _lands = evt.Land;
     }
 
-    /// <summary>An order by an offer or a filter is billed at its highest accepted price until its placement sets one (spec#253).</summary>
+    /// <summary>An order by an offer or a filter is billed at its highest accepted price until its placement sets one (spec#253), the price of the offer its card sells as.</summary>
     private void Apply(JobQueuedV9 evt)
     {
         _id = evt.Metadata["$correlationId"];
         _tenantId = evt.TenantId;
         _phase = Queued;
         _pricePerSecond = evt.Accepted.Max(a => a.PricePerSecond);
+        _accepted = evt.Accepted;
         _currency = evt.Currency;
         _diskBytes = evt.DiskBytes;
         _port = evt.Port;
@@ -245,6 +249,12 @@ public class Ordering : AggregateBase
     private void Apply(JobPlacedV1 evt) => _nodeId = evt.NodeId;
 
     private void Apply(JobPlacedV2 evt) => _nodeId = evt.NodeId;
+
+    private void Apply(JobPlacedV3 evt)
+    {
+        _nodeId = evt.NodeId;
+        _pricePerSecond = evt.PricePerSecond;
+    }
 
     private void Apply(JobStoppingV1 evt)
     {
@@ -309,7 +319,8 @@ public class Ordering : AggregateBase
         var byOffer = cmd.Asked is not null;
         if (byOffer == cmd.Size is not null) return;
         if (!NodeIds.NameShape.IsMatch(cmd.Size ?? cmd.Asked!)) return;
-        if (byOffer && (cmd.Accepted is not { Count: > 0 } accepted || accepted.Any(a => a is null || !NodeIds.NameShape.IsMatch(a.Offer ?? string.Empty) || a.PricePerSecond < 0)
+        if (byOffer && (cmd.Accepted is not { Count: > 0 } accepted || accepted.Any(a => a is null || !NodeIds.NameShape.IsMatch(a.Offer ?? string.Empty) || a.PricePerSecond < 0
+                || string.IsNullOrWhiteSpace(a.Model) || a.DeviceNames is not { Count: > 0 } names || names.Any(string.IsNullOrWhiteSpace))
             || accepted.Select(a => a.Offer).Distinct(StringComparer.Ordinal).Count() != accepted.Count)) return;
         var image = InputText.Sanitise(cmd.Image, ImageMaxLength);
         if (image is null || string.IsNullOrWhiteSpace(cmd.ComputeApi) || string.IsNullOrWhiteSpace(cmd.Currency)) return;
@@ -325,7 +336,7 @@ public class Ordering : AggregateBase
         var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
         if (byOffer)
         {
-            RaiseEvent(new JobQueuedV9(cmd.TenantId, cmd.Asked!, [.. cmd.Accepted!.Select(a => new AcceptedOffer(a.Offer, a.PricePerSecond))], image, cmd.Args ?? [],
+            RaiseEvent(new JobQueuedV9(cmd.TenantId, cmd.Asked!, [.. cmd.Accepted!.Select(a => new AcceptedOffer(a.Offer, a.PricePerSecond, a.Model.Trim(), [.. a.DeviceNames!.Select(n => n.Trim())]))], image, cmd.Args ?? [],
                 cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi, cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, cmd.ImageBytes, cmd.Inputs ?? [],
                 cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, cmd.Land == true, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
             if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
@@ -385,7 +396,8 @@ public class Ordering : AggregateBase
 
     /// <summary>
     /// The process manager places the order on a node's device. Only a live order of this account not placed yet, on a node whose
-    /// id is the one its account and name make.
+    /// id is the one its account and name make. An order by an offer or a filter is placed only as one of the offers it accepts, at that
+    /// offer's queued price (spec#253); an order by size names no offer.
     /// </summary>
     public void Place(PlaceJob cmd, DateTime utcNow)
     {
@@ -396,6 +408,13 @@ public class Ordering : AggregateBase
         if (!string.Equals(cmd.NodeId, NodeIds.Of(cmd.NodeTenantId, cmd.Node!), StringComparison.Ordinal)) return;
         if (_tried.Contains(cmd.NodeId)) return;
         var placedAt = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
+        if (_accepted is not null)
+        {
+            if (_accepted.FirstOrDefault(a => string.Equals(a.Offer, cmd.Offer, StringComparison.Ordinal)) is not { } sold) return;
+            RaiseEvent(new JobPlacedV3(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, _diskBytes, sold.Offer, sold.Model, sold.PricePerSecond, placedAt, Metadata(cmd.Metadata)));
+            return;
+        }
+        if (cmd.Offer is not null) return;
         if (_diskBytes is { } disk)
             RaiseEvent(new JobPlacedV2(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, disk, placedAt, Metadata(cmd.Metadata)));
         else

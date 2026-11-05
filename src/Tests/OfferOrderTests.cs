@@ -5,8 +5,9 @@ namespace Tests;
 
 /// <summary>
 /// An order by an offer or a filter (behavioralstate/spec#252): JobQueuedV9 records what it asked for and the offers it accepts, each at
-/// the price it had when the order was queued, and no size; it is billed at the highest accepted price until its placement sets one.
-/// An order by size stays on the version it always was.
+/// the price it had when the order was queued with its model and the device names its cards are matched by, and no size; it is billed at
+/// the highest accepted price until its placement (spec#253) names the offer its card sells as, as JobPlacedV3, which sets that offer's price.
+/// An order by size stays on the versions it always was, and names no offer.
 /// </summary>
 public class OfferOrderTests
 {
@@ -16,7 +17,10 @@ public class OfferOrderTests
     [SetUp]
     public void Setup() => _market = new MarketHarness();
 
-    private static Dictionary<string, object> Offer(string offer, decimal price) => new() { ["Offer"] = offer, ["PricePerSecond"] = price };
+    private static Dictionary<string, object> Offer(string offer, decimal price) =>
+        new() { ["Offer"] = offer, ["PricePerSecond"] = price, ["Model"] = offer.ToUpperInvariant(), ["DeviceNames"] = new List<string> { $"NVIDIA {offer}" } };
+
+    private static (string, decimal, string, string) Shape(AcceptedOffer a) => (a.Offer, a.PricePerSecond, a.Model, string.Join("|", a.DeviceNames));
 
     private static Dictionary<string, dynamic?> ByFilter(Dictionary<string, dynamic?>? more = null)
     {
@@ -40,7 +44,7 @@ public class OfferOrderTests
         {
             Assert.That(_market.OrderEvents, Has.Count.EqualTo(1), "a redelivery adds nothing");
             Assert.That(queued.Asked, Is.EqualTo("cuda-24gb"));
-            Assert.That(queued.Accepted, Is.EqualTo(new[] { new AcceptedOffer("rtx-3090", 0.00008m), new AcceptedOffer("rtx-4090", 0.00011m), new AcceptedOffer("rtx-5090", 0.00019m) }));
+            Assert.That(queued.Accepted.Select(Shape), Is.EqualTo(new[] { ("rtx-3090", 0.00008m, "RTX-3090", "NVIDIA rtx-3090"), ("rtx-4090", 0.00011m, "RTX-4090", "NVIDIA rtx-4090"), ("rtx-5090", 0.00019m, "RTX-5090", "NVIDIA rtx-5090") }));
             Assert.That((queued.MemoryBytes, queued.ComputeApi, queued.ComputeVersion, queued.Currency), Is.EqualTo((25769803776L, "cuda", "12.4", "EUR")), "the floors of what it asked for");
             Assert.That((queued.DiskBytes, queued.Land, queued.Port, queued.Endpoint), Is.EqualTo(((long?)1024L, true, (int?)11434, "https://order.run.windlet.io")));
             Assert.That(typeof(JobQueuedV9).GetProperty("Size"), Is.Null, "the order names no size");
@@ -82,7 +86,7 @@ public class OfferOrderTests
     {
         _market.NodeUp();
         _market.Send("run-job", ByFilter(new() { ["Asked"] = "rtx-4090", ["Accepted"] = new List<object> { Offer("rtx-4090", 0.0004m) } }));
-        _market.Place();
+        _market.Place(offer: "rtx-4090");
         _market.Fact("JobStarted", "fact-started");
         _market.Advance(TimeSpan.FromSeconds(100));
         _market.Fact("JobFinished", "fact-finished");
@@ -95,5 +99,59 @@ public class OfferOrderTests
             Assert.That(_market.OrderEvents.OfType<RunMeteredV1>().Single().PricePerSecond, Is.EqualTo(0.0004m));
             Assert.That(_market.Stream(Second).OfType<RunMeteredV1>().Single().PricePerSecond, Is.EqualTo(0.00019m), "the highest of the filter's offers, the price its cap holds");
         });
+    }
+
+    [Test]
+    public void An_offer_with_no_model_or_no_device_name_is_refused_by_its_schema()
+    {
+        var noModel = Offer("rtx-3090", 0.00008m); noModel["Model"] = " ";
+        var noNames = Offer("rtx-3090", 0.00008m); noNames["DeviceNames"] = new List<string>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => _market.Send("run-job", ByFilter(new() { ["Accepted"] = new List<object> { noModel } })), Throws.ArgumentException);
+            Assert.That(() => _market.Send("run-job", ByFilter(new() { ["Accepted"] = new List<object> { noNames } })), Throws.ArgumentException);
+        });
+        Assert.That(_market.OrderEvents, Is.Empty);
+    }
+
+    [Test]
+    public void A_filter_order_placed_as_one_of_its_offers_is_billed_at_that_offers_queued_price_from_its_placement()
+    {
+        _market.NodeUp();
+        _market.Send("run-job", ByFilter());
+        _market.Place(offer: "rtx-3090");
+        _market.Fact("JobStarted", "fact-started");
+        _market.Advance(TimeSpan.FromSeconds(100));
+        _market.Fact("JobFinished", "fact-finished");
+
+        var placed = _market.OrderEvents.OfType<JobPlacedV3>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((placed.Offer, placed.Model, placed.PricePerSecond, placed.Device), Is.EqualTo(("rtx-3090", "RTX-3090", 0.00008m, "gpu-0")));
+            Assert.That(_market.OrderEvents.OfType<RunMeteredV1>().Single().PricePerSecond, Is.EqualTo(0.00008m), "the price set at placement, not the highest accepted");
+        });
+    }
+
+    [Test]
+    public void An_order_by_an_offer_or_a_filter_is_never_placed_as_an_offer_it_does_not_accept_or_as_none()
+    {
+        _market.NodeUp();
+        _market.Send("run-job", ByFilter(new() { ["Asked"] = "rtx-4090", ["Accepted"] = new List<object> { Offer("rtx-4090", 0.0004m) } }));
+        _market.Place(offer: "rtx-3090");
+        _market.Place();
+
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Concat<object>(_market.OrderEvents.OfType<JobPlacedV1>()), Is.Empty);
+    }
+
+    [Test]
+    public void An_order_by_size_is_never_placed_naming_an_offer()
+    {
+        _market.NodeUp();
+        _market.Send("run-job");
+        _market.Place(offer: "rtx-3090");
+        _market.Place();
+
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Single().Device, Is.EqualTo("gpu-0"));
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>(), Is.Empty);
     }
 }

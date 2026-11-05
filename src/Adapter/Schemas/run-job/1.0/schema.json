@@ -16,9 +16,11 @@
         "type": "object",
         "properties": {
           "Offer": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)" },
-          "PricePerSecond": { "type": "number", "minimum": 0 }
+          "PricePerSecond": { "type": "number", "minimum": 0 },
+          "Model": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "\\S", "description": "The offer's model's display name, as get-menu shows it." },
+          "DeviceNames": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" }, "description": "The device names the offer's cards are matched by when the order is queued (spec#253): it is placed only on a card that reports one of them." }
         },
-        "required": ["Offer", "PricePerSecond"],
+        "required": ["Offer", "PricePerSecond", "Model", "DeviceNames"],
         "additionalProperties": false
       },
       "description": "The offers an order by an offer or a filter accepts, each with its price per second now, its disk included, written by the edge from its menu: an offer accepts itself, a filter every offer meeting its floors, under the order's MaxPricePerSecond."

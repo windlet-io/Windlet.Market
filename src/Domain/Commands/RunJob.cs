@@ -51,6 +51,8 @@ public class OfferPrice
 {
     public string Offer { get; set; } = string.Empty;
     public decimal PricePerSecond { get; set; }
+    public string Model { get; set; } = string.Empty;
+    public List<string>? DeviceNames { get; set; }
 }
 
 public class InputObject
