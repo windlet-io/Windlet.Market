@@ -138,6 +138,7 @@ public class Ordering : AggregateBase
         RegisterTransition<JobQueuedV6>(Apply);
         RegisterTransition<JobQueuedV7>(Apply);
         RegisterTransition<JobQueuedV8>(Apply);
+        RegisterTransition<JobQueuedV9>(Apply);
         RegisterTransition<InputsResolvedV1>(_ => { });
         RegisterTransition<JobPlacedV1>(Apply);
         RegisterTransition<JobPlacedV2>(Apply);
@@ -218,6 +219,19 @@ public class Ordering : AggregateBase
         _lands = evt.Land;
     }
 
+    /// <summary>An order by an offer or a filter is billed at its highest accepted price until its placement sets one (spec#253).</summary>
+    private void Apply(JobQueuedV9 evt)
+    {
+        _id = evt.Metadata["$correlationId"];
+        _tenantId = evt.TenantId;
+        _phase = Queued;
+        _pricePerSecond = evt.Accepted.Max(a => a.PricePerSecond);
+        _currency = evt.Currency;
+        _diskBytes = evt.DiskBytes;
+        _port = evt.Port;
+        _lands = evt.Land;
+    }
+
     private void Apply(JobQueuedV4 evt)
     {
         _id = evt.Metadata["$correlationId"];
@@ -290,7 +304,13 @@ public class Ordering : AggregateBase
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (Exists) return;
         if (!Guid.TryParse(cmd.CorrelationId, out var id) || id == Guid.Empty) return;
-        if (string.IsNullOrWhiteSpace(cmd.TenantId) || !NodeIds.NameShape.IsMatch(cmd.Size ?? string.Empty)) return;
+        if (string.IsNullOrWhiteSpace(cmd.TenantId)) return;
+        // An order names a size, or an offer or a filter with the offers it accepts (spec#252), never both.
+        var byOffer = cmd.Asked is not null;
+        if (byOffer == cmd.Size is not null) return;
+        if (!NodeIds.NameShape.IsMatch(cmd.Size ?? cmd.Asked!)) return;
+        if (byOffer && (cmd.Accepted is not { Count: > 0 } accepted || accepted.Any(a => a is null || !NodeIds.NameShape.IsMatch(a.Offer ?? string.Empty) || a.PricePerSecond < 0)
+            || accepted.Select(a => a.Offer).Distinct(StringComparer.Ordinal).Count() != accepted.Count)) return;
         var image = InputText.Sanitise(cmd.Image, ImageMaxLength);
         if (image is null || string.IsNullOrWhiteSpace(cmd.ComputeApi) || string.IsNullOrWhiteSpace(cmd.Currency)) return;
         if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0 || cmd.ImageBytes <= 0) return;
@@ -303,7 +323,15 @@ public class Ordering : AggregateBase
         // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
         var senderId = cmd.Metadata.TryGetValue("sender-id", out var sid) ? sid : null;
         var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
-        if (cmd.Land == true)
+        if (byOffer)
+        {
+            RaiseEvent(new JobQueuedV9(cmd.TenantId, cmd.Asked!, [.. cmd.Accepted!.Select(a => new AcceptedOffer(a.Offer, a.PricePerSecond))], image, cmd.Args ?? [],
+                cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi, cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, cmd.ImageBytes, cmd.Inputs ?? [],
+                cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, cmd.Land == true, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+            if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
+                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        }
+        else if (cmd.Land == true)
         {
             RaiseEvent(new JobQueuedV8(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
                 cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes!.Value, cmd.ImageBytes, cmd.Inputs ?? [], cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, true, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));

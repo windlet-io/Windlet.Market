@@ -3,7 +3,8 @@ using Evento;
 namespace Domain.Commands;
 
 /// <summary>
-/// An account orders a workload by size. The edge validated the size against its menu and wrote the size's floors and its
+/// An account orders a workload by size, or by an offer or a filter (behavioralstate/spec#252: <see cref="Asked"/> and the offers it
+/// accepts, <see cref="Accepted"/>, never with a size). The edge validated what it asked for against its menu and wrote its floors and its
 /// price here after validation (MemoryBytes, ComputeApi, ComputeVersion, HostMemoryBytes, PricePerSecond, Currency), with who sent it: the
 /// market places and bills by what the order carries, never by a menu of its own.
 /// </summary>
@@ -12,7 +13,12 @@ public class RunJob : Command
     /// <summary>The order's id, minted by the client: the stream key and the correlation of every fact about it.</summary>
     public string CorrelationId { get; set; } = string.Empty;
     public string TenantId { get; set; } = string.Empty;
-    public string Size { get; set; } = string.Empty;
+    /// <summary>The size ordered; null on an order by an offer or a filter.</summary>
+    public string? Size { get; set; }
+    /// <summary>The offer's or the filter's id the order asked for (spec#252); null on an order by size.</summary>
+    public string? Asked { get; set; }
+    /// <summary>The offers an order by an offer or a filter accepts, each at its price per second now, its disk included, written by the edge.</summary>
+    public List<OfferPrice>? Accepted { get; set; }
     public string Image { get; set; } = string.Empty;
     public List<string>? Args { get; set; }
     public int? DeadlineSeconds { get; set; }
@@ -39,6 +45,12 @@ public class RunJob : Command
     public decimal PricePerSecond { get; set; }
     public string Currency { get; set; } = string.Empty;
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
+}
+
+public class OfferPrice
+{
+    public string Offer { get; set; } = string.Empty;
+    public decimal PricePerSecond { get; set; }
 }
 
 public class InputObject

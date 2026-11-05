@@ -1,12 +1,28 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RunJob",
-  "description": "Takes an order by size: the container image to run, its arguments, and the size's floors and price, which the edge wrote from its menu after validating the size (the market keeps no menu of its own). The market's process manager places it on a free device of a node that is up, holds a key and meets the floors; with none, the order waits for its DeadlineSeconds (or the market's queue bound) and then fails with its reason. A node that does not give the job HostMemoryBytes of host memory is never chosen for it. Produces: JobQueuedV1 (JobQueuedV2 when HostMemoryBytes is set, JobQueuedV3 when DiskBytes is set, JobQueuedV4 when ImageBytes is set, with the disk when there is one, JobQueuedV6 when Network is sites, with the disk and the image's size and Sites, JobQueuedV7 when Port is set, with all of those it has, the Port and the Endpoint the edge wrote, JobQueuedV8 when Land is set, with all of those it has and Land) and, when the inputs expand to objects, InputsResolvedV1; then JobPlacedV1 (JobPlacedV2 when the order has a disk).",
+  "description": "Takes an order by size, or by an offer or a filter (Asked, with the offers it accepts at their prices, never a Size): the container image to run, its arguments, and the size's floors and price, which the edge wrote from its menu after validating the size (the market keeps no menu of its own). The market's process manager places it on a free device of a node that is up, holds a key and meets the floors; with none, the order waits for its DeadlineSeconds (or the market's queue bound) and then fails with its reason. A node that does not give the job HostMemoryBytes of host memory is never chosen for it. Produces: JobQueuedV1 (JobQueuedV2 when HostMemoryBytes is set, JobQueuedV3 when DiskBytes is set, JobQueuedV4 when ImageBytes is set, with the disk when there is one, JobQueuedV6 when Network is sites, with the disk and the image's size and Sites, JobQueuedV7 when Port is set, with all of those it has, the Port and the Endpoint the edge wrote, JobQueuedV8 when Land is set, with all of those it has and Land; JobQueuedV9 for an order by an offer or a filter, with Asked, Accepted and every field it has) and, when the inputs expand to objects, InputsResolvedV1; then JobPlacedV1 (JobPlacedV2 when the order has a disk).",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, minted by the client: the correlation of every fact about it." },
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account: the route binds it." },
-    "Size": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The size's name, as the menu names it." },
+    "Size": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The size's name, as the menu names it; null on an order by an offer or a filter." },
+    "Asked": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The offer's or the filter's id the order asked for (spec#252), as the menu names it; null on an order by size." },
+    "Accepted": {
+      "type": ["array", "null"],
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": {
+          "Offer": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)" },
+          "PricePerSecond": { "type": "number", "minimum": 0 }
+        },
+        "required": ["Offer", "PricePerSecond"],
+        "additionalProperties": false
+      },
+      "description": "The offers an order by an offer or a filter accepts, each with its price per second now, its disk included, written by the edge from its menu: an offer accepts itself, a filter every offer meeting its floors, under the order's MaxPricePerSecond."
+    },
     "Image": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 512, "description": "The container image to run, as a registry names it." },
     "Args": { "type": "array", "items": { "type": "string", "maxLength": 1024 }, "maxItems": 64, "description": "The command's arguments, in order." },
     "DeadlineSeconds": { "type": ["integer", "null"], "minimum": 1, "maximum": 604800, "description": "How long the job may run once started; while unplaced, how long the order waits for a node." },
@@ -39,13 +55,19 @@
     "PricePerSecond": { "type": "number", "minimum": 0, "description": "The receipt's price per second, fixed now, written by the edge." },
     "Currency": { "type": "string", "pattern": "^[A-Z]{3}$(?!\\n)", "description": "The receipt's currency (ISO 4217)." }
   },
-  "required": ["CorrelationId", "TenantId", "Size", "Image", "MemoryBytes", "ComputeApi", "PricePerSecond", "Currency"],
+  "required": ["CorrelationId", "TenantId", "Image", "MemoryBytes", "ComputeApi", "PricePerSecond", "Currency"],
   "if": { "properties": { "Network": { "const": "sites" } }, "required": ["Network"] },
   "then": {
     "required": ["DiskBytes", "Sites"],
     "properties": { "DiskBytes": { "type": "integer" }, "Sites": { "type": "array", "minItems": 1 } }
   },
   "allOf": [
+    {
+      "oneOf": [
+        { "required": ["Size"], "properties": { "Size": { "type": "string" }, "Asked": { "type": "null" }, "Accepted": { "type": "null" } } },
+        { "required": ["Asked", "Accepted"], "properties": { "Asked": { "type": "string" }, "Accepted": { "type": "array" }, "Size": { "type": "null" } } }
+      ]
+    },
     { "if": { "properties": { "Land": { "const": true } }, "required": ["Land"] }, "then": { "required": ["DiskBytes"], "properties": { "DiskBytes": { "type": "integer" } } } },
     {
       "if": { "properties": { "Port": { "type": "integer" } }, "required": ["Port"] },
