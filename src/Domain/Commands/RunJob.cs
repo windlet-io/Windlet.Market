@@ -30,6 +30,10 @@ public class RunJob : Command
     public long? DiskBytes { get; set; }
     /// <summary>The image's layers as the platform's registry holds them, written by the edge; null when the image is elsewhere.</summary>
     public long? ImageBytes { get; set; }
+    /// <summary>The least room a node must be able to pull an image into to be given the order (spec#287), written by the edge from its size; null or 0 when it has none.</summary>
+    public long? ImageRoomFloorBytes { get; set; }
+    /// <summary>The least speed a node's link must have measured to be given the order (spec#287), in bytes a second, written by the edge from its size; null or 0 when it has none.</summary>
+    public long? DownloadFloorBytesPerSecond { get; set; }
     /// <summary>What the order asked to reach: sites, or null for no network at all.</summary>
     public string? Network { get; set; }
     /// <summary>The sites the platform lets a job reach, written by the edge; null without a network.</summary>

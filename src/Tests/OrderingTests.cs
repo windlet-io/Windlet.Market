@@ -754,6 +754,30 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_order_taken_with_its_sizes_floors_for_a_nodes_image_room_and_link_is_on_the_tenth_version_and_one_without_is_unchanged()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["ImageBytes"] = 500L, ["ImageRoomFloorBytes"] = 50L << 30, ["DownloadFloorBytesPerSecond"] = 15_000_000L, ["Land"] = true });
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second, ["DiskBytes"] = 1024L, ["ImageRoomFloorBytes"] = 0L, ["DownloadFloorBytesPerSecond"] = 0L });
+
+        Assert.Multiple(() =>
+        {
+            var queued = _market.OrderEvents.OfType<JobQueuedV10>().Single();
+            Assert.That((queued.ImageRoomFloorBytes, queued.DownloadFloorBytesPerSecond), Is.EqualTo(((long?)(50L << 30), (long?)15_000_000L)), "the floors as its size held them");
+            Assert.That((queued.Size, queued.DiskBytes, queued.ImageBytes, queued.Land), Is.EqualTo(("gpu-24g", (long?)1024L, (long?)500L, true)), "with what the eighth version carries");
+            Assert.That(_market.OrderEvents.OfType<JobQueuedV8>(), Is.Empty, "one queued fact");
+            Assert.That(_market.Stream(Second).Single(), Is.InstanceOf<JobQueuedV3>(), "a floor of 0 is none: the version it always was");
+        });
+    }
+
+    [Test]
+    public void An_order_with_a_negative_floor_is_refused_by_its_schema()
+    {
+        Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["DownloadFloorBytesPerSecond"] = -1L }), Throws.ArgumentException.With.Message.Contains("DownloadFloorBytesPerSecond"));
+
+        Assert.That(_market.OrderEvents, Is.Empty);
+    }
+
+    [Test]
     public void An_order_that_lands_with_no_disk_is_refused_by_its_schema()
     {
         Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["Land"] = true }), Throws.ArgumentException.With.Message.Contains("DiskBytes"));

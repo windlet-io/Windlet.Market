@@ -141,6 +141,8 @@ public class Ordering : AggregateBase
         RegisterTransition<JobQueuedV7>(Apply);
         RegisterTransition<JobQueuedV8>(Apply);
         RegisterTransition<JobQueuedV9>(Apply);
+        RegisterTransition<JobQueuedV10>(Apply);
+        RegisterTransition<JobQueuedV11>(Apply);
         RegisterTransition<InputsResolvedV1>(_ => { });
         RegisterTransition<JobPlacedV1>(Apply);
         RegisterTransition<JobPlacedV2>(Apply);
@@ -216,6 +218,32 @@ public class Ordering : AggregateBase
         _tenantId = evt.TenantId;
         _phase = Queued;
         _pricePerSecond = evt.PricePerSecond;
+        _currency = evt.Currency;
+        _diskBytes = evt.DiskBytes;
+        _port = evt.Port;
+        _lands = evt.Land;
+    }
+
+    private void Apply(JobQueuedV10 evt)
+    {
+        _id = evt.Metadata["$correlationId"];
+        _tenantId = evt.TenantId;
+        _phase = Queued;
+        _pricePerSecond = evt.PricePerSecond;
+        _currency = evt.Currency;
+        _diskBytes = evt.DiskBytes;
+        _port = evt.Port;
+        _lands = evt.Land;
+    }
+
+    /// <summary>As the ninth: an order by an offer or a filter, billed at its highest accepted price until its placement sets one.</summary>
+    private void Apply(JobQueuedV11 evt)
+    {
+        _id = evt.Metadata["$correlationId"];
+        _tenantId = evt.TenantId;
+        _phase = Queued;
+        _pricePerSecond = evt.Accepted.Max(a => a.PricePerSecond);
+        _accepted = evt.Accepted;
         _currency = evt.Currency;
         _diskBytes = evt.DiskBytes;
         _port = evt.Port;
@@ -327,6 +355,7 @@ public class Ordering : AggregateBase
         var image = InputText.Sanitise(cmd.Image, ImageMaxLength);
         if (image is null || string.IsNullOrWhiteSpace(cmd.ComputeApi) || string.IsNullOrWhiteSpace(cmd.Currency)) return;
         if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0 || cmd.ImageBytes <= 0) return;
+        if (cmd.ImageRoomFloorBytes < 0 || cmd.DownloadFloorBytesPerSecond < 0) return;
         if (cmd.Network is not (null or NetworkSites)) return;
         if (cmd.Network is NetworkSites && (cmd.DiskBytes is null || cmd.Sites is not { Count: > 0 })) return;
         if (cmd.Land == true && cmd.DiskBytes is null) return;
@@ -336,7 +365,25 @@ public class Ordering : AggregateBase
         // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
         var senderId = cmd.Metadata.TryGetValue("sender-id", out var sid) ? sid : null;
         var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
-        if (byOffer)
+        // A floor of 0 is none: an order taken while its size has no floor stays on the version it always was (spec#287).
+        var (roomFloor, linkFloor) = (cmd.ImageRoomFloorBytes is > 0 ? cmd.ImageRoomFloorBytes : null, cmd.DownloadFloorBytesPerSecond is > 0 ? cmd.DownloadFloorBytesPerSecond : null);
+        if (byOffer && (roomFloor ?? linkFloor) is not null)
+        {
+            RaiseEvent(new JobQueuedV11(cmd.TenantId, cmd.Asked!, [.. cmd.Accepted!.Select(a => new AcceptedOffer(a.Offer, a.PricePerSecond, a.Model.Trim(), [.. a.DeviceNames!.Select(n => n.Trim())]))], image, cmd.Args ?? [],
+                cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi, cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, cmd.ImageBytes, roomFloor, linkFloor, cmd.Inputs ?? [],
+                cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, cmd.Land == true, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+            if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
+                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        }
+        else if ((roomFloor ?? linkFloor) is not null)
+        {
+            RaiseEvent(new JobQueuedV10(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
+                cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, cmd.ImageBytes, roomFloor, linkFloor, cmd.Inputs ?? [], cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, cmd.Land == true,
+                cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+            if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
+                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        }
+        else if (byOffer)
         {
             RaiseEvent(new JobQueuedV9(cmd.TenantId, cmd.Asked!, [.. cmd.Accepted!.Select(a => new AcceptedOffer(a.Offer, a.PricePerSecond, a.Model.Trim(), [.. a.DeviceNames!.Select(n => n.Trim())]))], image, cmd.Args ?? [],
                 cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi, cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, cmd.ImageBytes, cmd.Inputs ?? [],

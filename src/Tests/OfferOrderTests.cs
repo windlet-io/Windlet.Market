@@ -53,6 +53,20 @@ public class OfferOrderTests
     }
 
     [Test]
+    public void An_order_by_a_filter_with_floors_for_a_nodes_image_room_and_link_is_taken_on_the_eleventh_version()
+    {
+        _market.Send("run-job", ByFilter(new() { ["DiskBytes"] = 1024L, ["ImageRoomFloorBytes"] = 50L << 30, ["DownloadFloorBytesPerSecond"] = 15_000_000L }));
+
+        var queued = _market.OrderEvents.OfType<JobQueuedV11>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((queued.ImageRoomFloorBytes, queued.DownloadFloorBytesPerSecond), Is.EqualTo(((long?)(50L << 30), (long?)15_000_000L)));
+            Assert.That((queued.Asked, queued.Accepted.Count, queued.DiskBytes), Is.EqualTo(("cuda-24gb", 3, (long?)1024L)), "with what the ninth version carries");
+            Assert.That(_market.OrderEvents.OfType<JobQueuedV9>(), Is.Empty);
+        });
+    }
+
+    [Test]
     public void An_order_by_size_stays_on_the_version_it_always_was()
     {
         _market.Send("run-job");
