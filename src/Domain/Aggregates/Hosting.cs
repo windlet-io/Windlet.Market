@@ -35,7 +35,7 @@ public class Hosting : AggregateBase
     /// <summary>Every onboarding token the node was given: a redelivered onboard-node never brings back a token replaced.</summary>
     private readonly HashSet<string> _tokensHeld = new(StringComparer.Ordinal);
     private DateTime _tokenExpiresAt;
-    /// <summary>A node of the fleet: its key is only ever the one its machine made at onboarding, never a registration's.</summary>
+    /// <summary>A node onboarded, on the fleet or an account: its key is only ever the one its machine made at onboarding, never a registration's.</summary>
     private bool _onboarded;
     /// <summary>What the node's account has set, by the setting's name: the same value again records nothing.</summary>
     private readonly Dictionary<string, long> _settings = new(StringComparer.Ordinal);

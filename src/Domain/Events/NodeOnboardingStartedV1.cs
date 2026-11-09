@@ -1,6 +1,6 @@
 namespace Domain.Events;
 
-/// <summary>An administrator started onboarding a node on the fleet: the one-time token's hash, never the token, and when it stops working. Sent again while the node is still onboarding, it replaces the token.</summary>
+/// <summary>Onboarding started for a node, on the fleet or on an account: the one-time token's hash, never the token, and when it stops working. Sent again while the node is still onboarding, it replaces the token.</summary>
 public class NodeOnboardingStartedV1 : Evento.Event
 {
     public NodeOnboardingStartedV1(string tenantId, string name, string tokenHash, DateTime expiresAt, DateTime startedAt, IDictionary<string, string> metadata)

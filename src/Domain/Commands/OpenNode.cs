@@ -2,7 +2,7 @@ using Evento;
 
 namespace Domain.Commands;
 
-/// <summary>An administrator opens the node to the market.</summary>
+/// <summary>An administrator, or an account's owner, admin or their agent, opens the node to the market.</summary>
 public class OpenNode : Command
 {
     public string TenantId { get; set; } = string.Empty;

@@ -29,9 +29,9 @@ them to Windlet.Telemetry.
 | `onboard-node` | an administrator on the fleet's account, or an account's owner, admin or their agent on its own; the edge mints a one-time token, answers it once in the machine's startup script and sends its hash and expiry | `NodeOnboardingStartedV1`, again only while the node is onboarding (the new token replaces the old) |
 | `claim-onboarding` | the edge, when the machine brings the token and the hash of the key it made itself | `NodeOnboardedV1`, once, with the node's token before it expires, and `NodeOpenedV1` with it for an account's node (`Opens`) |
 | `open-node` | an administrator or the account's owner, admin or their agent, for an onboarded or closed node holding a key | `NodeOpenedV1` |
-| `close-node` | an administrator, for an open node or one registered on an account | `NodeClosedV1` |
+| `close-node` | an administrator, or an account's owner, admin or their agent, for an open node or one registered on an account | `NodeClosedV1` |
 | `set-node-setting` | the node's account, its person or agent; a null `Value` puts the setting back to the machine's own | `NodeSettingSetV1` |
-| `retire-node` | an administrator | `NodeRetiredV1`: its key opens nothing, and nothing brings it back |
+| `retire-node` | an administrator, or an account's owner, admin or their agent | `NodeRetiredV1`: its key opens nothing, and nothing brings it back |
 
 **An order its node fails before it starts** (spec#160). A node's `JobFailed` before `JobStarted` for one of its own reasons
 (`Ordering.NodeSideReasons`: it stopped or restarted, its engine, device, disk, room or link let it down, its owner's registry
@@ -50,7 +50,7 @@ The process manager's commands are platform-scope (`x-scope: platform`): only th
 Windlet.Api. Each carries what the decision needs and the market guards it on its own stream: an order placed once, failed
 for a reason that fits it (node-lost only once placed, no-node-in-time only before), asked to stop once, ended by the market
 only after it was asked; a node brought up only while it holds a key, lost only while up. The node commands are
-`tenant-or-admin`: an onboarded node goes onboarding, onboarded, open, closed (and open again), retired, an account's opening with its claim and the fleet's by an administrator; it is keyed only by the
+`tenant-or-admin`: an onboarded node goes onboarding, onboarded, open, closed (and open again), retired: an account's node opens with its claim, the fleet's when an administrator sends `open-node`; it is keyed only by the
 claim of its onboarding, never by a registration. A node registered on an account has no such status until it is closed or
 retired, and is placed on while it holds a key. The reasons the events record are the
 market's (`Ordering`). `NodeReadingsReportedV1`, recorded before the readings left the stream, still replays and is never

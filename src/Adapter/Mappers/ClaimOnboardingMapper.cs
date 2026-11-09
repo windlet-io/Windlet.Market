@@ -7,7 +7,7 @@ using Evento;
 
 namespace Adapter.Mappers;
 
-/// <summary>A node's onboarding claimed by its machine: keyed by the fleet's account and the name.</summary>
+/// <summary>A node's onboarding claimed by its machine: keyed by its account and the name.</summary>
 public class ClaimOnboardingMapper
 {
     public Uri Schema => new("claim-onboarding/1.0", UriKind.RelativeOrAbsolute);

@@ -2,7 +2,7 @@ using Evento;
 
 namespace Domain.Commands;
 
-/// <summary>An administrator retires the node.</summary>
+/// <summary>An administrator, or an account's owner, admin or their agent, retires the node.</summary>
 public class RetireNode : Command
 {
     public string TenantId { get; set; } = string.Empty;
