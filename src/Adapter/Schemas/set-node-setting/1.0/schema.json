@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetNodeSetting",
+  "description": "The node's account sets one of its node's settings, or puts it back to the machine's own with a null Value. Produces: NodeSettingSetV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The node's account."
+    },
+    "Node": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)",
+      "description": "The node's name."
+    },
+    "Name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z_]{0,63}$(?!\\n)",
+      "description": "The setting: the edge holds the list and the bounds of each."
+    },
+    "Value": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "The value in the setting's unit; null puts it back to the machine's own."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Node",
+    "Name",
+    "Value"
+  ],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "tenant"
+}

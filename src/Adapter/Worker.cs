@@ -88,6 +88,7 @@ public class Worker
             OpenNode open => OnNode(open.Metadata["$correlationId"], nameof(OpenNode), n => n.OpenToMarket(open, _options.UtcNow())),
             CloseNode close => OnNode(close.Metadata["$correlationId"], nameof(CloseNode), n => n.CloseToMarket(close, _options.UtcNow())),
             RetireNode retire => OnNode(retire.Metadata["$correlationId"], nameof(RetireNode), n => n.Retire(retire, _options.UtcNow())),
+            SetNodeSetting setting => OnNode(setting.Metadata["$correlationId"], nameof(SetNodeSetting), n => n.SetSetting(setting, _options.UtcNow())),
             ReportFacts reportFacts => Handle(reportFacts),
             _ => throw new Exception($"Received CloudRequest Type:'{cloudRequest.Type}' Source:'{cloudRequest.Source}' Schema:'{cloudRequest.DataSchema}' but I can't find an available handler for it")
         };

@@ -37,6 +37,8 @@ public class Hosting : AggregateBase
     private DateTime _tokenExpiresAt;
     /// <summary>A node of the fleet: its key is only ever the one its machine made at onboarding, never a registration's.</summary>
     private bool _onboarded;
+    /// <summary>What the node's account has set, by the setting's name: the same value again records nothing.</summary>
+    private readonly Dictionary<string, long> _settings = new(StringComparer.Ordinal);
     private bool Exists => _id.Length > 0;
 
     public Hosting()
@@ -50,6 +52,7 @@ public class Hosting : AggregateBase
         RegisterTransition<NodeOnboardedV1>(Apply);
         RegisterTransition<NodeOpenedV1>(_ => _status = Open);
         RegisterTransition<NodeClosedV1>(_ => _status = Closed);
+        RegisterTransition<NodeSettingSetV1>(Apply);
         RegisterTransition<NodeRetiredV1>(_ =>
         {
             _status = Retired;
@@ -75,6 +78,12 @@ public class Hosting : AggregateBase
     private void Apply(NodeKeyRevokedV1 evt) => _keyHash = null;
 
     private void Apply(NodeStateChangedV1 evt) => _state = evt.State;
+
+    private void Apply(NodeSettingSetV1 evt)
+    {
+        if (evt.Value is { } value) _settings[evt.Name] = value;
+        else _settings.Remove(evt.Name);
+    }
 
     private void Apply(NodeOnboardingStartedV1 evt)
     {
@@ -171,6 +180,20 @@ public class Hosting : AggregateBase
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (!Exists || _status == Retired) return;
         RaiseEvent(new NodeRetiredV1(CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, cmd.Metadata));
+    }
+
+    /// <summary>
+    /// Records a setting of the node as its account gave it, or puts it back to the machine's own. The value it holds already, a name or a
+    /// value no setting takes, a node that does not exist or is retired: nothing. The edge holds the list of settings and each one's bounds.
+    /// </summary>
+    public void SetSetting(SetNodeSetting cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!Exists || _status == Retired || !NodeIds.SettingShape.IsMatch(cmd.Name ?? string.Empty) || cmd.Value < 0) return;
+        var held = _settings.TryGetValue(cmd.Name!, out var value) ? value : (long?)null;
+        if (held == cmd.Value) return;
+        RaiseEvent(new NodeSettingSetV1(cmd.Name!, cmd.Value, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, cmd.Metadata));
     }
 
     /// <summary>Ends the node's key. A node that holds none: nothing.</summary>

@@ -30,6 +30,7 @@ them to Windlet.Telemetry.
 | `claim-onboarding` | the edge, when the machine brings the token and the hash of the key it made itself | `NodeOnboardedV1`, once, with the node's token before it expires |
 | `open-node` | an administrator, for an onboarded or closed node holding a key | `NodeOpenedV1` |
 | `close-node` | an administrator, for an open node or one registered on an account | `NodeClosedV1` |
+| `set-node-setting` | the node's account, its person or agent; a null `Value` puts the setting back to the machine's own | `NodeSettingSetV1` |
 | `retire-node` | an administrator | `NodeRetiredV1`: its key opens nothing, and nothing brings it back |
 
 **An order its node fails before it starts** (spec#160). A node's `JobFailed` before `JobStarted` for one of its own reasons

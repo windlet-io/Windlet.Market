@@ -38,6 +38,40 @@ public class HostingTests
     }
 
     [Test]
+    public void A_setting_is_recorded_on_the_nodes_stream_once_and_a_null_puts_it_back()
+    {
+        _market.Send("register-node");
+        _market.Send("set-node-setting");
+        _market.Send("set-node-setting");
+        _market.Send("set-node-setting", new Dictionary<string, dynamic?> { ["Value"] = null });
+        _market.Send("set-node-setting", new Dictionary<string, dynamic?> { ["Value"] = null });
+        var set = _market.NodeEvents.OfType<NodeSettingSetV1>().ToList();
+        Assert.That(set.Select(e => (e.Name, e.Value)), Is.EqualTo(new (string, long?)[] { ("image_bound_bytes", 42949672960L), ("image_bound_bytes", null) }), "the value it holds already records nothing");
+        Assert.That((set[0].Metadata["$correlationId"], set[0].Metadata["tenant-id"]), Is.EqualTo((MarketHarness.NodeId, MarketHarness.Host)));
+    }
+
+    [Test]
+    public void Each_setting_is_held_on_its_own_and_a_replay_remembers_them()
+    {
+        _market.Send("register-node");
+        _market.Send("set-node-setting");
+        _market.Send("set-node-setting", new Dictionary<string, dynamic?> { ["Name"] = "cpus", ["Value"] = 4L });
+        _market.Send("set-node-setting");
+        Assert.That(_market.NodeEvents.OfType<NodeSettingSetV1>().Select(e => e.Name), Is.EqualTo(new[] { "image_bound_bytes", "cpus" }));
+    }
+
+    [Test]
+    public void No_setting_is_recorded_on_a_node_that_does_not_exist_or_is_retired()
+    {
+        _market.Send("set-node-setting");
+        Assert.That(_market.Store.EventStore, Is.Empty, "no node, nothing to set");
+        _market.Send("register-node");
+        _market.Send("retire-node");
+        _market.Send("set-node-setting");
+        Assert.That(_market.NodeEvents.OfType<NodeSettingSetV1>(), Is.Empty);
+    }
+
+    [Test]
     public void A_node_heard_is_up_once_and_its_state_is_on_its_own_stream()
     {
         _market.NodeUp();

@@ -1,0 +1,14 @@
+{
+  "id": "d2000000-0000-4000-8000-000000000130",
+  "time": "2026-11-09T09:00:00.000Z",
+  "type": "SetNodeSetting",
+  "source": "market",
+  "dataSchema": "set-node-setting/1.0",
+  "dataContentType": "application/json",
+  "data": {
+    "TenantId": "acct-host",
+    "Node": "lab-a",
+    "Name": "image_bound_bytes",
+    "Value": 42949672960
+  }
+}
