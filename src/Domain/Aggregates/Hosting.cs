@@ -39,6 +39,8 @@ public class Hosting : AggregateBase
     private bool _onboarded;
     /// <summary>What the node's account has set, by the setting's name: the same value again records nothing.</summary>
     private readonly Dictionary<string, long> _settings = new(StringComparer.Ordinal);
+    /// <summary>When each setting last changed, by the edge's stamp: a command older than that is a redelivery of one replaced since.</summary>
+    private readonly Dictionary<string, DateTime> _settingsAt = new(StringComparer.Ordinal);
     private bool Exists => _id.Length > 0;
 
     public Hosting()
@@ -83,6 +85,7 @@ public class Hosting : AggregateBase
     {
         if (evt.Value is { } value) _settings[evt.Name] = value;
         else _settings.Remove(evt.Name);
+        _settingsAt[evt.Name] = evt.SetAt;
     }
 
     private void Apply(NodeOnboardingStartedV1 evt)
@@ -193,7 +196,9 @@ public class Hosting : AggregateBase
         if (!Exists || _status == Retired || !NodeIds.SettingShape.IsMatch(cmd.Name ?? string.Empty) || cmd.Value < 0) return;
         var held = _settings.TryGetValue(cmd.Name!, out var value) ? value : (long?)null;
         if (held == cmd.Value) return;
-        RaiseEvent(new NodeSettingSetV1(cmd.Name!, cmd.Value, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, cmd.Metadata));
+        var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
+        if (_settingsAt.TryGetValue(cmd.Name!, out var latest) && now < latest) return;
+        RaiseEvent(new NodeSettingSetV1(cmd.Name!, cmd.Value, now, cmd.Metadata));
     }
 
     /// <summary>Ends the node's key. A node that holds none: nothing.</summary>

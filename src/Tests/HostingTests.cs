@@ -61,6 +61,25 @@ public class HostingTests
     }
 
     [Test]
+    public void A_redelivered_command_never_brings_back_a_value_replaced_since()
+    {
+        _market.Send("register-node");
+        var first = _market.Now;
+        _market.Send("set-node-setting", new Dictionary<string, dynamic?> { ["Name"] = "cpus", ["Value"] = 4L });
+        _market.Advance(TimeSpan.FromMinutes(1));
+        var second = _market.Now;
+        _market.Send("set-node-setting", new Dictionary<string, dynamic?> { ["Name"] = "cpus", ["Value"] = 8L });
+        _market.Now = first;
+        _market.Send("set-node-setting", new Dictionary<string, dynamic?> { ["Name"] = "cpus", ["Value"] = 4L });
+        _market.Now = second;
+        _market.Send("set-node-setting", new Dictionary<string, dynamic?> { ["Name"] = "cpus", ["Value"] = 8L });
+        Assert.That(_market.NodeEvents.OfType<NodeSettingSetV1>().Select(e => e.Value), Is.EqualTo(new long?[] { 4L, 8L }), "the older command is a redelivery, the newer one holds already");
+        _market.Advance(TimeSpan.FromMinutes(1));
+        _market.Send("set-node-setting", new Dictionary<string, dynamic?> { ["Name"] = "cpus", ["Value"] = 4L });
+        Assert.That(_market.NodeEvents.OfType<NodeSettingSetV1>().Select(e => e.Value), Is.EqualTo(new long?[] { 4L, 8L, 4L }), "the account going back to it later is a change");
+    }
+
+    [Test]
     public void No_setting_is_recorded_on_a_node_that_does_not_exist_or_is_retired()
     {
         _market.Send("set-node-setting");
