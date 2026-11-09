@@ -7,7 +7,7 @@ using Evento;
 
 namespace Adapter.Mappers;
 
-/// <summary>A node's onboarding started on the fleet: keyed by the fleet's account and the name (<see cref="NodeIds"/>).</summary>
+/// <summary>A node's onboarding started: keyed by its account and the name (<see cref="NodeIds"/>).</summary>
 public class OnboardNodeMapper
 {
     public Uri Schema => new("onboard-node/1.0", UriKind.RelativeOrAbsolute);

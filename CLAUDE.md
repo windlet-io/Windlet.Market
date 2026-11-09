@@ -15,7 +15,7 @@ run it is [`README.md`](README.md). In short:
   run again on the head that is pushed.
 - The market is the orders and the nodes: a command is a schema under `src/Adapter/Schemas/<command>/1.0/` with
   `x-scope` (`tenant`, `node`, `platform` for the process manager's and the edge's, `admin` for the administrator's fleet
-  commands; `x-sender: person` when only the signed-in person
+  commands, `tenant-or-admin` for the node commands an account's people send too; `x-sender: person` when only the signed-in person
   sends it), a command class under `src/Domain/Commands`, a mapper under `src/Adapter/Mappers`, a handler in the Worker, a
   payload sample under `src/Tests/PayloadSamples` and a test that drives it through the Worker and reads the events. Every guard in an aggregate is a silent no-op; the edge refuses in words first. An event's constructor mirrors
   its properties name for name; an event on a stream is never changed, only versioned.

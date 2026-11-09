@@ -1,13 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ClaimOnboarding",
-  "description": "The machine claims its onboarding, sent by the edge when the machine brings its token and the hash of the key it made itself: only with the token of the node's onboarding, before it expires, once. Produces: NodeOnboardedV1.",
+  "description": "The machine claims its onboarding, sent by the edge when the machine brings its token and the hash of the key it made itself: only with the token of the node's onboarding, before it expires, once. Produces: NodeOnboardedV1, then NodeOpenedV1 when Opens is true.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's account: the fleet's, written by the edge." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's account, written by the edge." },
     "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." },
     "TokenHash": { "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)", "description": "The token's SHA-256 hash: never the token." },
-    "KeyHash": { "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)", "description": "The SHA-256 hash of the key the machine made itself: never the key." }
+    "KeyHash": { "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)", "description": "The SHA-256 hash of the key the machine made itself: never the key." },
+    "Opens": { "type": "boolean", "description": "True when the node takes orders from the claim on, written by the edge: an account's node does, and the fleet's waits for open-node." }
   },
   "required": ["TenantId", "Node", "TokenHash", "KeyHash"],
   "additionalProperties": false,

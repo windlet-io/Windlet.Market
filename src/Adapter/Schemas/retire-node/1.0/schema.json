@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RetireNode",
-  "description": "An administrator retires a node: its key opens nothing and it never comes back. Produces: NodeRetiredV1.",
+  "description": "An administrator, or an account's owner, admin or their agent, retires a node: its key opens nothing and it never comes back. Produces: NodeRetiredV1.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's account: the fleet's, written by the edge." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's account, written by the edge." },
     "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." }
   },
   "required": ["TenantId", "Node"],
   "additionalProperties": false,
   "x-source": "market",
-  "x-scope": "admin"
+  "x-scope": "tenant-or-admin"
 }

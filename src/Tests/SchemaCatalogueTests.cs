@@ -12,7 +12,7 @@ namespace Tests;
 /// </summary>
 public class SchemaCatalogueTests
 {
-    private static readonly string[] Scopes = ["platform", "tenant", "admin", "node"];
+    private static readonly string[] Scopes = ["platform", "tenant", "admin", "tenant-or-admin", "node"];
     private static readonly string SchemasRoot = Path.Combine(AppContext.BaseDirectory, "Schemas");
     private static readonly string SamplesRoot = Path.Combine(AppContext.BaseDirectory, "PayloadSamples");
 
@@ -74,7 +74,7 @@ public class SchemaCatalogueTests
             foreach (var platform in new[] { "place-job/1.0", "fail-job/1.0", "stop-overdue-job/1.0", "end-unconfirmed-stop/1.0", "mark-node-up/1.0", "mark-node-lost/1.0", "claim-onboarding/1.0" })
                 Assert.That((byScope[platform], bySender[platform]), Is.EqualTo(("platform", (string?)null)), platform);
             foreach (var admin in new[] { "onboard-node/1.0", "open-node/1.0", "close-node/1.0", "retire-node/1.0" })
-                Assert.That((byScope[admin], bySender[admin]), Is.EqualTo(("admin", (string?)null)), admin);
+                Assert.That((byScope[admin], bySender[admin]), Is.EqualTo(("tenant-or-admin", (string?)null)), admin);
             foreach (var node in new[] { "report-facts/1.0" })
                 Assert.That((byScope[node], bySender[node]), Is.EqualTo(("node", (string?)null)), node);
         });

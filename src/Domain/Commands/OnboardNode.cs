@@ -2,7 +2,7 @@ using Evento;
 
 namespace Domain.Commands;
 
-/// <summary>An administrator starts onboarding a node on the fleet; the edge minted the one-time token, answered it once in the startup script, and sends its hash and expiry.</summary>
+/// <summary>An administrator, or an account's owner, admin or their agent, starts onboarding a node; the edge minted the one-time token, answered it once in the startup script, and sends its hash and expiry.</summary>
 public class OnboardNode : Command
 {
     public string TenantId { get; set; } = string.Empty;

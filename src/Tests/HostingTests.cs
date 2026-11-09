@@ -152,6 +152,39 @@ public class HostingTests
     }
 
     [Test]
+    public void A_node_of_an_account_opens_with_its_claim_and_only_once()
+    {
+        var opens = new Dictionary<string, dynamic?> { ["Opens"] = true };
+        _market.Send("onboard-node");
+
+        _market.Send("claim-onboarding", opens);
+        _market.Send("claim-onboarding", opens);
+
+        Assert.That(_market.NodeEvents.Select(e => e.GetType().Name), Is.EqualTo(new[] { nameof(NodeOnboardingStartedV1), nameof(NodeOnboardedV1), nameof(NodeOpenedV1) }));
+        Assert.That(((NodeOpenedV1)_market.NodeEvents[2]).Metadata["$correlationId"], Is.EqualTo(MarketHarness.NodeId));
+    }
+
+    [Test]
+    public void A_node_of_the_fleet_waits_for_open_node_after_its_claim()
+    {
+        _market.Send("onboard-node");
+
+        _market.Send("claim-onboarding");
+
+        Assert.That(_market.NodeEvents.OfType<NodeOpenedV1>(), Is.Empty);
+    }
+
+    [Test]
+    public void A_claim_that_is_refused_opens_nothing()
+    {
+        _market.Send("onboard-node");
+
+        _market.Send("claim-onboarding", new Dictionary<string, dynamic?> { ["TokenHash"] = OtherToken, ["Opens"] = true });
+
+        Assert.That(_market.NodeEvents.OfType<NodeOpenedV1>(), Is.Empty);
+    }
+
+    [Test]
     public void A_node_is_onboarded_with_its_tokens_hash_and_claimed_once_with_the_hash_of_the_key_its_machine_made()
     {
         _market.Send("onboard-node");

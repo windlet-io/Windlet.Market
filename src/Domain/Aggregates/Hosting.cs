@@ -8,8 +8,8 @@ namespace Domain.Aggregates;
 /// <summary>
 /// A node: registered on an account with its key's hash, re-keyed when its name is registered again, its key revoked; up and
 /// lost as the market's process manager finds it heard or silent past the bound (it reads the node's readings, which are
-/// telemetry and never an event here). A node of the fleet is onboarded instead: an administrator starts its onboarding with a
-/// one-time token's hash, its machine claims it with the hash of a key it made itself, and the administrator opens it to the
+/// telemetry and never an event here). A node may be onboarded instead: its onboarding starts with a
+/// one-time token's hash, its machine claims it with the hash of a key it made itself; an account's node opens at once, and an administrator opens one of the fleet's to the
 /// market, closes it and retires it. Stream key = <see cref="NodeIds.Of"/> (the account and the name). Every guard is a silent
 /// no-op.
 /// </summary>
@@ -126,7 +126,7 @@ public class Hosting : AggregateBase
     }
 
     /// <summary>
-    /// Starts onboarding a node of the fleet, or replaces the token of one still onboarding: the token it held stops working. A
+    /// Starts onboarding a node, or replaces the token of one still onboarding: the token it held stops working. A
     /// token expired when the command applies, the token the node holds already, or a node past onboarding: nothing.
     /// </summary>
     public void StartOnboarding(OnboardNode cmd, string nodeId, DateTime utcNow)
@@ -144,7 +144,7 @@ public class Hosting : AggregateBase
 
     /// <summary>
     /// The machine claims its onboarding with the token of the node's onboarding, before it expired, and the hash of the key it made:
-    /// the node is onboarded and that key opens it. Another token, one past its expiry, a node not onboarding, or a key hash the node
+    /// the node is onboarded and that key opens it, and it opens to orders at once when the edge says so (an account's node: its own people bring it on). Another token, one past its expiry, a node not onboarding, or a key hash the node
     /// ever held: nothing.
     /// </summary>
     public void ClaimOnboarding(ClaimOnboarding cmd, DateTime utcNow)
@@ -156,6 +156,7 @@ public class Hosting : AggregateBase
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         if (now > _tokenExpiresAt) return;
         RaiseEvent(new NodeOnboardedV1(cmd.KeyHash, now, cmd.Metadata));
+        if (cmd.Opens) RaiseEvent(new NodeOpenedV1(now, cmd.Metadata));
     }
 
     /// <summary>Opens an onboarded or closed node that holds a key to the market. Any other: nothing.</summary>
