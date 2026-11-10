@@ -88,6 +88,40 @@ public class SenderTests
         Assert.That(ended.Select(e => (e.Metadata[Sender.IdKey], e.Metadata[Sender.KindKey])), Is.All.EqualTo(("market-pm", "system")));
     }
 
+    [Test]
+    public void An_order_an_agent_placed_and_stopped_records_the_key_it_was_sent_with_on_every_fact()
+    {
+        var agent = new Dictionary<string, dynamic?> { ["SenderId"] = "acct-ada", ["SenderKind"] = "agent", ["SenderKey"] = "k-2", ["SenderKeyLabel"] = "ci runner" };
+        _market.NodeUp();
+        _market.Send("run-job", agent);
+        _market.Place();
+        _market.Send("stop-job", agent);
+
+        var facts = _market.OrderEvents.Where(e => e.Metadata.TryGetValue(Sender.KindKey, out var kind) && kind == "agent").ToList();
+        Assert.That(facts.Select(e => e.GetType().Name), Does.Contain(nameof(JobQueuedV1)).And.Contain(nameof(JobStoppingV1)));
+        Assert.That(facts.Select(e => (e.Metadata[Sender.KeyKey], e.Metadata[Sender.KeyLabelKey])), Is.All.EqualTo(("k-2", "ci runner")),
+            "which of the account's keys did it, by its id and its label, so it reads by its label once revoked (spec#311)");
+    }
+
+    private static readonly object[] Unkeyed =
+    [
+        new object?[] { "person", "k-2", "ci runner", "SenderKey" },
+        new object?[] { "agent", null, "ci runner", "SenderKey" },
+        new object?[] { "agent", " ", "ci runner", "SenderKey" },
+        new object?[] { "agent", "k-2", null, "SenderKeyLabel" },
+        new object?[] { "agent", "k-2", new string('a', Sender.IdMaxLength + 1), "SenderKeyLabel" },
+    ];
+
+    [TestCaseSource(nameof(Unkeyed))]
+    public void A_key_the_edge_never_writes_is_refused_by_its_field_and_appends_nothing(string kind, string? key, string? label, string field)
+    {
+        var request = Request("run-job", new Dictionary<string, dynamic?> { ["SenderId"] = "acct-ada", ["SenderKind"] = kind, ["SenderKey"] = key, ["SenderKeyLabel"] = label });
+
+        var refused = Assert.Throws<ArgumentException>(() => _market.Worker.Process(request))!;
+        Assert.That(refused.Message, Does.Contain(field));
+        Assert.That(_market.Store.EventStore.Values.SelectMany(e => e), Is.Empty);
+    }
+
     private static readonly object[] Unsent =
     [
         new object?[] { "acct-ada", "root", "SenderKind" },

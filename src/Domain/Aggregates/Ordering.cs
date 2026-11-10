@@ -682,7 +682,7 @@ public class Ordering : AggregateBase
 
     /// <summary>
     /// The metadata of a fact the market decides on the process manager's command: the order's stream and its account, never the
-    /// command's own, and the command's sender (spec#149), so the fact still says who caused it.
+    /// command's own, and the command's sender (spec#149) with the key an agent sent it with (spec#311), so the fact still says who caused it.
     /// </summary>
     private Dictionary<string, string> Metadata(IDictionary<string, string> command)
     {
@@ -692,7 +692,7 @@ public class Ordering : AggregateBase
         return metadata;
     }
 
-    private static readonly string[] SenderKeys = ["sender-id", "sender-kind"];
+    private static readonly string[] SenderKeys = ["sender-id", "sender-kind", "sender-key", "sender-key-label"];
 
     private static string Bounded(string reason) => InputText.Sanitise(reason, ReasonMaxLength) ?? "ended by the market";
 }
