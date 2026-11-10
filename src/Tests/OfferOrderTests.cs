@@ -181,4 +181,59 @@ public class OfferOrderTests
         Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>().ToList(), Has.Count.EqualTo(1));
         Assert.That(_market.OrderEvents.OfType<RunMeteredV1>().Single().PricePerSecond, Is.EqualTo(0.00019m), "the card it left no longer prices it");
     }
+    private static readonly string OwnNode = Domain.Services.NodeIds.Of(MarketHarness.Orderer, MarketHarness.NodeName);
+
+    private void OwnNodeUp()
+    {
+        _market.Send("register-node", new Dictionary<string, dynamic?> { ["TenantId"] = MarketHarness.Orderer });
+        _market.Send("mark-node-up", new Dictionary<string, dynamic?> { ["TenantId"] = MarketHarness.Orderer });
+    }
+
+    private void PlaceOnOwn(string offer) =>
+        _market.Send("place-job", new Dictionary<string, dynamic?> { ["NodeId"] = OwnNode, ["NodeTenantId"] = MarketHarness.Orderer, ["Offer"] = offer });
+
+    private void OwnFact(string type, string id, string? reason = null) => _market.Send("report-facts", new Dictionary<string, dynamic?>
+    {
+        ["TenantId"] = MarketHarness.Orderer,
+        ["Facts"] = new List<object>
+        {
+            new Dictionary<string, object?>
+            {
+                ["specversion"] = "1.0", ["id"] = id, ["source"] = $"best-peer/{MarketHarness.NodeName}", ["type"] = type,
+                ["data"] = reason is null ? new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId } : new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId, ["reason"] = reason }
+            }
+        }
+    });
+
+    [Test]
+    public void A_filter_order_placed_on_its_own_accounts_node_costs_nothing_with_its_seconds_metered()
+    {
+        OwnNodeUp();
+        _market.Send("run-job", ByFilter());
+        PlaceOnOwn("rtx-4090");
+        OwnFact("JobStarted", "own-started");
+        _market.Advance(TimeSpan.FromSeconds(50));
+        OwnFact("JobFinished", "own-finished");
+
+        var metered = _market.OrderEvents.OfType<RunMeteredV1>().Single();
+        Assert.That((metered.Seconds, metered.PricePerSecond, metered.AmountMillionths), Is.EqualTo((50L, 0m, 0L)), "spec#293: an own node prices an order by filter at nothing");
+    }
+
+    [Test]
+    public void An_order_its_own_node_gave_back_and_another_accounts_node_ran_is_billed_at_that_offers_price()
+    {
+        OwnNodeUp();
+        _market.NodeUp();
+        _market.Send("run-job", ByFilter());
+        PlaceOnOwn("rtx-4090");
+        OwnFact("JobFailed", "own-failed", "the node that ran it was restarted");
+        Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>().ToList(), Has.Count.EqualTo(1));
+        _market.Place(offer: "rtx-3090");
+        _market.Fact("JobStarted", "host-started");
+        _market.Advance(TimeSpan.FromSeconds(100));
+        _market.Fact("JobFinished", "host-finished");
+
+        var metered = _market.OrderEvents.OfType<RunMeteredV1>().Single();
+        Assert.That((metered.PricePerSecond, metered.AmountMillionths), Is.EqualTo((0.00008m, 8_000L)), "the node that ran it was another account's");
+    }
 }
