@@ -53,6 +53,33 @@ public class MeteringTests
     }
 
     [Test]
+    public void A_job_on_a_node_of_its_own_account_costs_nothing_however_it_was_ordered_with_its_seconds_still_metered()
+    {
+        var own = new MarketHarness();
+        var ownNode = Domain.Services.NodeIds.Of(MarketHarness.Orderer, MarketHarness.NodeName);
+        own.Send("register-node", new Dictionary<string, dynamic?> { ["TenantId"] = MarketHarness.Orderer });
+        own.Send("mark-node-up", new Dictionary<string, dynamic?> { ["TenantId"] = MarketHarness.Orderer });
+        own.Send("run-job");
+        own.Send("place-job", new Dictionary<string, dynamic?> { ["NodeId"] = ownNode, ["NodeTenantId"] = MarketHarness.Orderer });
+        void Fact(string type, string id) => own.Send("report-facts", new Dictionary<string, dynamic?>
+        {
+            ["TenantId"] = MarketHarness.Orderer,
+            ["Facts"] = new List<object> { new Dictionary<string, object?> { ["specversion"] = "1.0", ["id"] = id, ["source"] = $"best-peer/{MarketHarness.NodeName}", ["type"] = type, ["data"] = new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId } } }
+        });
+        Fact("JobStarted", "own-started");
+        own.Advance(TimeSpan.FromSeconds(100));
+        Fact("JobFinished", "own-finished");
+
+        var metered = own.OrderEvents.OfType<RunMeteredV1>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((metered.Seconds, metered.BilledSeconds), Is.EqualTo((100L, 100L)), "its seconds are still metered");
+            Assert.That((metered.PricePerSecond, metered.AmountMillionths), Is.EqualTo((0m, 0L)), "its own machine costs it nothing");
+            Assert.That(metered.NodeId, Is.EqualTo(ownNode));
+        });
+    }
+
+    [Test]
     public void The_amount_is_rounded_once_to_whole_millionths()
     {
         Started();

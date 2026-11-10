@@ -104,6 +104,9 @@ public class Ordering : AggregateBase
     public override string AggregateId => _id;
 
     private string _tenantId = string.Empty;
+
+    /// <summary>Placed on a node of its own account's: it costs nothing however it was ordered (spec#293).</summary>
+    private bool _onOwnNode;
     private string _phase = string.Empty;
     private string? _nodeId;
     /// <summary>Why the node was asked to stop the order; null until it is.</summary>
@@ -274,13 +277,19 @@ public class Ordering : AggregateBase
         _diskBytes = evt.DiskBytes;
     }
 
-    private void Apply(JobPlacedV1 evt) => _nodeId = evt.NodeId;
+    private void Apply(JobPlacedV1 evt) => PlacedOn(evt.NodeId, evt.NodeTenantId);
 
-    private void Apply(JobPlacedV2 evt) => _nodeId = evt.NodeId;
+    private void Apply(JobPlacedV2 evt) => PlacedOn(evt.NodeId, evt.NodeTenantId);
+
+    private void PlacedOn(string nodeId, string nodeTenantId)
+    {
+        _nodeId = nodeId;
+        _onOwnNode = string.Equals(nodeTenantId, _tenantId, StringComparison.Ordinal);
+    }
 
     private void Apply(JobPlacedV3 evt)
     {
-        _nodeId = evt.NodeId;
+        PlacedOn(evt.NodeId, evt.NodeTenantId);
         _pricePerSecond = evt.PricePerSecond;
     }
 
@@ -315,6 +324,7 @@ public class Ordering : AggregateBase
         _tried.Add(evt.NodeId);
         if (evt.FactId is { } factId) _factIds.Add(factId);
         _nodeId = null;
+        _onOwnNode = false;
         // Off its card, an order by an offer or a filter is priced at the highest offer it accepts again until it is placed (spec#253).
         if (_accepted is { Count: > 0 } accepted) _pricePerSecond = accepted.Max(a => a.PricePerSecond);
         _phase = Queued;
@@ -596,7 +606,8 @@ public class Ordering : AggregateBase
 
     /// <summary>
     /// The order's end, metered in the same append (behavioralstate/spec#201, decision 16): whole seconds from its start to its end,
-    /// billed at its receipt's price unless its node ended it, and only up to <paramref name="billedUntil"/> when one is given (a
+    /// billed at its receipt's price unless its node ended it or it ran on a node of its own account's (spec#293: then at no price, its
+    /// seconds still metered), and only up to <paramref name="billedUntil"/> when one is given (a
     /// stop its node never confirmed, decision 19), the amount rounded once to whole millionths. Raised only by an end, and an order
     /// ends once, so it is metered once.
     /// </summary>
@@ -605,8 +616,9 @@ public class Ordering : AggregateBase
         long WholeSeconds(DateTime until) => _startedAt is { } started ? Math.Max(0, (long)Math.Floor((until - started).TotalSeconds)) : 0;
         var seconds = WholeSeconds(endedAt);
         var billed = cause == RunMeteredV1.Node ? 0 : Math.Min(seconds, billedUntil is { } until ? WholeSeconds(until) : seconds);
-        var amount = (long)Math.Round(billed * _pricePerSecond * 1_000_000m, MidpointRounding.AwayFromZero);
-        RaiseEvent(new RunMeteredV1(seconds, billed, cause, _pricePerSecond, amount, _currency, _nodeId, _startedAt, endedAt, Metadata(metadata)));
+        var price = _onOwnNode ? 0m : _pricePerSecond;
+        var amount = (long)Math.Round(billed * price * 1_000_000m, MidpointRounding.AwayFromZero);
+        RaiseEvent(new RunMeteredV1(seconds, billed, cause, price, amount, _currency, _nodeId, _startedAt, endedAt, Metadata(metadata)));
     }
 
     public void StoreOutput(StoreJobOutput cmd, DateTime utcNow)
