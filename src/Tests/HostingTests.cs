@@ -303,6 +303,8 @@ public class HostingTests
     {
         _market.Send("mark-node-up");
         _market.Send("mark-node-lost");
+        _market.Send("mark-node-idle");
+        _market.Send("mark-node-active");
         _market.Send("revoke-node-key");
         _market.Send("claim-onboarding");
         _market.Send("close-node");

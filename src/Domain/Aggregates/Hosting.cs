@@ -8,7 +8,8 @@ namespace Domain.Aggregates;
 /// <summary>
 /// A node: registered on an account with its key's hash, re-keyed when its name is registered again, its key revoked; up and
 /// lost as the market's process manager finds it heard or silent past the bound (it reads the node's readings, which are
-/// telemetry and never an event here). A node may be onboarded instead: its onboarding starts with a
+/// telemetry and never an event here), and idle once for each stretch it finds it open and up with nothing to run for longer
+/// than the platform allows, until an order is placed on it. A node may be onboarded instead: its onboarding starts with a
 /// one-time token's hash, its machine claims it with the hash of a key it made itself; an account's node opens at once, and an administrator opens one of the fleet's to the
 /// market, closes it and retires it. Stream key = <see cref="NodeIds.Of"/> (the account and the name). Every guard is a silent
 /// no-op.
@@ -41,6 +42,8 @@ public class Hosting : AggregateBase
     private readonly Dictionary<string, long> _settings = new(StringComparer.Ordinal);
     /// <summary>When each setting last changed, by the edge's stamp: a command older than that is a redelivery of one replaced since.</summary>
     private readonly Dictionary<string, DateTime> _settingsAt = new(StringComparer.Ordinal);
+    /// <summary>An idle stretch told and not ended: it ends when an order is placed on the node, and with no event when the node is closed, retired or lost.</summary>
+    private bool _idle;
     private bool Exists => _id.Length > 0;
 
     public Hosting()
@@ -53,12 +56,19 @@ public class Hosting : AggregateBase
         RegisterTransition<NodeOnboardingStartedV1>(Apply);
         RegisterTransition<NodeOnboardedV1>(Apply);
         RegisterTransition<NodeOpenedV1>(_ => _status = Open);
-        RegisterTransition<NodeClosedV1>(_ => _status = Closed);
+        RegisterTransition<NodeClosedV1>(_ =>
+        {
+            _status = Closed;
+            _idle = false;
+        });
+        RegisterTransition<NodeIdledV1>(_ => _idle = true);
+        RegisterTransition<NodeIdleEndedV1>(_ => _idle = false);
         RegisterTransition<NodeSettingSetV1>(Apply);
         RegisterTransition<NodeRetiredV1>(_ =>
         {
             _status = Retired;
             _keyHash = null;
+            _idle = false;
         });
     }
 
@@ -79,7 +89,11 @@ public class Hosting : AggregateBase
 
     private void Apply(NodeKeyRevokedV1 evt) => _keyHash = null;
 
-    private void Apply(NodeStateChangedV1 evt) => _state = evt.State;
+    private void Apply(NodeStateChangedV1 evt)
+    {
+        _state = evt.State;
+        if (_state != Up) _idle = false;
+    }
 
     private void Apply(NodeSettingSetV1 evt)
     {
@@ -227,5 +241,31 @@ public class Hosting : AggregateBase
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (!Exists || _state != Up) return;
         RaiseEvent(new NodeStateChangedV1(Lost, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, cmd.Metadata));
+    }
+
+    /// <summary>
+    /// The process manager found the node open with nothing to run for longer than the platform allows: it is idle, told once for
+    /// each stretch. Only a node that holds a key, is up and takes orders (open, or registered on an account). One idle already, or a
+    /// stretch said to start after the command applies or at no time at all: nothing.
+    /// </summary>
+    public void MarkIdle(MarkNodeIdle cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!Exists || _keyHash is null || _state != Up || _status is not (Open or null) || _idle) return;
+        if (cmd.Since == default) return;
+        var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
+        var since = cmd.Since.ToUniversalTime();
+        if (since > now) return;
+        RaiseEvent(new NodeIdledV1(since, now, cmd.Metadata));
+    }
+
+    /// <summary>The process manager placed an order on a node said idle: its idle stretch ended. A node that is not idle now: nothing.</summary>
+    public void MarkActive(MarkNodeActive cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!Exists || !_idle) return;
+        RaiseEvent(new NodeIdleEndedV1(CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, cmd.Metadata));
     }
 }

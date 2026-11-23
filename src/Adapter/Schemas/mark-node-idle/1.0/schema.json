@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MarkNodeIdle",
+  "description": "A node open to orders and up has had nothing to run since Since, for longer than the platform allows: it is idle, sent by the market's process manager. Told once for each idle stretch: a node said idle already, one that is not up, holds no key, or is onboarding, onboarded, closed or retired, or a Since later than the command's time: nothing. The stretch ends with mark-node-active, or when the node is closed, retired or lost. Produces: NodeIdledV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's operator's account." },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." },
+    "Since": { "type": "string", "format": "date-time", "description": "Since when the node has been open with nothing to run, never later than the command's time." }
+  },
+  "required": ["TenantId", "Node", "Since"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "platform"
+}

@@ -31,7 +31,7 @@ public class SchemaCatalogueTests
         var schemas = SchemaFiles.Select(SchemaIdOf).Order().ToList();
         var mappers = MapperSchemaIds.Order().ToList();
         Assert.That(schemas, Is.EqualTo(mappers), "a command exists only when it has a schema, and a schema only for a command the Worker handles");
-        Assert.That(schemas, Has.Count.EqualTo(21));
+        Assert.That(schemas, Has.Count.EqualTo(23));
         Assert.That(SchemaCatalogue.FromDirectory().Ids.Order(), Is.EqualTo(schemas));
     }
 
@@ -71,7 +71,7 @@ public class SchemaCatalogueTests
                 Assert.That((byScope[person], bySender[person]), Is.EqualTo(("tenant", (string?)"person")), person);
             foreach (var account in new[] { "run-job/1.0", "stop-job/1.0" })
                 Assert.That((byScope[account], bySender[account]), Is.EqualTo(("tenant", (string?)null)), account);
-            foreach (var platform in new[] { "place-job/1.0", "fail-job/1.0", "stop-overdue-job/1.0", "end-unconfirmed-stop/1.0", "mark-node-up/1.0", "mark-node-lost/1.0", "claim-onboarding/1.0" })
+            foreach (var platform in new[] { "place-job/1.0", "fail-job/1.0", "stop-overdue-job/1.0", "end-unconfirmed-stop/1.0", "mark-node-up/1.0", "mark-node-lost/1.0", "mark-node-idle/1.0", "mark-node-active/1.0", "claim-onboarding/1.0" })
                 Assert.That((byScope[platform], bySender[platform]), Is.EqualTo(("platform", (string?)null)), platform);
             foreach (var admin in new[] { "onboard-node/1.0", "open-node/1.0", "close-node/1.0", "retire-node/1.0" })
                 Assert.That((byScope[admin], bySender[admin]), Is.EqualTo(("tenant-or-admin", (string?)null)), admin);
@@ -85,7 +85,7 @@ public class SchemaCatalogueTests
     {
         var catalogue = SchemaCatalogue.FromDirectory();
         var samples = Directory.EnumerateFiles(SamplesRoot, "*.json").ToList();
-        Assert.That(samples, Has.Count.EqualTo(21));
+        Assert.That(samples, Has.Count.EqualTo(23));
         Assert.Multiple(() =>
         {
             foreach (var sample in samples)
@@ -134,7 +134,7 @@ public class SchemaCatalogueTests
             ("run-job", "TenantId", "  "), ("run-job", "Image", "   "), ("run-job", "Size", "GPU 24"), ("run-job", "Size", "gpu\n"),
             ("run-job", "DeadlineSeconds", 0), ("run-job", "MemoryBytes", -1), ("run-job", "PricePerSecond", -0.1), ("run-job", "Currency", "eur"),
             ("run-job", "CorrelationId", "not-a-uuid"), ("register-node", "Name", "Lab A"), ("register-node", "KeyHash", "abc"),
-            ("register-node", "TenantId", " "), ("revoke-node-key", "Node", "lab_a"), ("stop-job", "TenantId", " "),
+            ("register-node", "TenantId", " "), ("revoke-node-key", "Node", "lab_a"), ("mark-node-idle", "Since", "yesterday"), ("mark-node-idle", "Since", null), ("mark-node-active", "Node", "Lab A"), ("stop-job", "TenantId", " "),
             ("land-job-result", "Name", "clip.mp4\n"), ("land-job-result", "Sha256", new string('a', 64) + "\n"),
         };
         Assert.Multiple(() =>

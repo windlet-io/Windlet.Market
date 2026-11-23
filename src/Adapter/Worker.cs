@@ -83,6 +83,8 @@ public class Worker
             RevokeNodeKey revokeNodeKey => Handle(revokeNodeKey),
             MarkNodeUp markUp => OnNode(markUp.Metadata["$correlationId"], nameof(MarkNodeUp), n => n.MarkUp(markUp, _options.UtcNow())),
             MarkNodeLost markLost => OnNode(markLost.Metadata["$correlationId"], nameof(MarkNodeLost), n => n.MarkLost(markLost, _options.UtcNow())),
+            MarkNodeIdle markIdle => OnNode(markIdle.Metadata["$correlationId"], nameof(MarkNodeIdle), n => n.MarkIdle(markIdle, _options.UtcNow())),
+            MarkNodeActive markActive => OnNode(markActive.Metadata["$correlationId"], nameof(MarkNodeActive), n => n.MarkActive(markActive, _options.UtcNow())),
             OnboardNode onboard => Handle(onboard),
             ClaimOnboarding claim => OnNode(claim.Metadata["$correlationId"], nameof(ClaimOnboarding), n => n.ClaimOnboarding(claim, _options.UtcNow())),
             OpenNode open => OnNode(open.Metadata["$correlationId"], nameof(OpenNode), n => n.OpenToMarket(open, _options.UtcNow())),
