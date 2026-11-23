@@ -44,6 +44,8 @@ public class Hosting : AggregateBase
     private readonly Dictionary<string, DateTime> _settingsAt = new(StringComparer.Ordinal);
     /// <summary>An idle stretch told and not ended: it ends when an order is placed on the node, and with no event when the node is closed, retired or lost.</summary>
     private bool _idle;
+    /// <summary>Since when the last stretch told was idle: a command naming that moment or an earlier one is a redelivery, or one a later stretch replaced.</summary>
+    private DateTime _idleToldSince;
     private bool Exists => _id.Length > 0;
 
     public Hosting()
@@ -61,7 +63,11 @@ public class Hosting : AggregateBase
             _status = Closed;
             _idle = false;
         });
-        RegisterTransition<NodeIdledV1>(_ => _idle = true);
+        RegisterTransition<NodeIdledV1>(evt =>
+        {
+            _idle = true;
+            _idleToldSince = evt.Since;
+        });
         RegisterTransition<NodeIdleEndedV1>(_ => _idle = false);
         RegisterTransition<NodeSettingSetV1>(Apply);
         RegisterTransition<NodeRetiredV1>(_ =>
@@ -245,8 +251,8 @@ public class Hosting : AggregateBase
 
     /// <summary>
     /// The process manager found the node open with nothing to run for longer than the platform allows: it is idle, told once for
-    /// each stretch. Only a node that holds a key, is up and takes orders (open, or registered on an account). One idle already, or a
-    /// stretch said to start after the command applies or at no time at all: nothing.
+    /// each stretch. Only a node that holds a key, is up and takes orders (open, or registered on an account). One idle already, a stretch said to start
+    /// after the command applies or at no time at all, or one no later than the last stretch told (a redelivery after that stretch ended): nothing.
     /// </summary>
     public void MarkIdle(MarkNodeIdle cmd, DateTime utcNow)
     {
@@ -256,7 +262,7 @@ public class Hosting : AggregateBase
         if (cmd.Since == default) return;
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         var since = cmd.Since.ToUniversalTime();
-        if (since > now) return;
+        if (since > now || since <= _idleToldSince) return;
         RaiseEvent(new NodeIdledV1(since, now, cmd.Metadata));
     }
 

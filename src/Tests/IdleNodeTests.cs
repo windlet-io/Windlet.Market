@@ -85,8 +85,12 @@ public class IdleNodeTests
         var later = _market.Now.AddHours(-4);
         _market.Send("mark-node-idle", SinceOf(later));
         Assert.That(Idled.Select(e => e.Since), Is.EqualTo(new[] { Since, later }), "a new stretch is told again");
+        _market.Send("mark-node-active");
+        _market.Send("mark-node-idle", SinceOf(later));
+        _market.Send("mark-node-idle");
+        Assert.That(Idled.Select(e => e.Since), Is.EqualTo(new[] { Since, later }), "a stretch that ended is not told again by its command redelivered, nor by an older one: only a later since starts the next");
         Assert.That(_market.NodeEvents.Skip(4).Select(e => e.GetType().Name),
-            Is.EqualTo(new[] { nameof(NodeIdledV1), nameof(NodeIdleEndedV1), nameof(NodeIdledV1) }));
+            Is.EqualTo(new[] { nameof(NodeIdledV1), nameof(NodeIdleEndedV1), nameof(NodeIdledV1), nameof(NodeIdleEndedV1) }));
     }
 
     [Test]
@@ -185,6 +189,9 @@ public class IdleNodeTests
         Assert.That(Ended, Is.Empty, "the stretch ended with the close: nothing is left to end");
 
         _market.Send("mark-node-idle");
+        Assert.That(Idled, Has.Count.EqualTo(1), "the stretch that ended, named again: nothing");
+        _market.Advance(TimeSpan.FromMinutes(40));
+        _market.Send("mark-node-idle", SinceOf(_market.Now.AddMinutes(-30)));
         Assert.That(_market.NodeEvents.Skip(4).Select(e => e.GetType().Name),
             Is.EqualTo(new[] { nameof(NodeIdledV1), nameof(NodeClosedV1), nameof(NodeOpenedV1), nameof(NodeIdledV1) }));
     }
@@ -201,6 +208,9 @@ public class IdleNodeTests
         Assert.That(Ended, Is.Empty, "the stretch ended when the node was lost");
 
         _market.Send("mark-node-idle");
+        Assert.That(Idled, Has.Count.EqualTo(1), "the stretch that ended, named again: nothing");
+        _market.Advance(TimeSpan.FromMinutes(40));
+        _market.Send("mark-node-idle", SinceOf(_market.Now.AddMinutes(-30)));
         Assert.That(_market.NodeEvents.Skip(4).Select(e => e.GetType().Name),
             Is.EqualTo(new[] { nameof(NodeIdledV1), nameof(NodeStateChangedV1), nameof(NodeStateChangedV1), nameof(NodeIdledV1) }));
     }
