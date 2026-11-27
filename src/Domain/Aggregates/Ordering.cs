@@ -355,17 +355,15 @@ public class Ordering : AggregateBase
         if (Exists) return;
         if (!Guid.TryParse(cmd.CorrelationId, out var id) || id == Guid.Empty) return;
         if (string.IsNullOrWhiteSpace(cmd.TenantId)) return;
-        // An order names a size, or an offer or a filter with the offers it accepts (spec#252), never both.
-        var byOffer = cmd.Asked is not null;
-        if (byOffer == cmd.Size is not null) return;
-        if (!NodeIds.NameShape.IsMatch(cmd.Size ?? cmd.Asked!)) return;
-        if (byOffer && (cmd.Accepted is not { Count: > 0 } accepted || accepted.Any(a => a is null || !NodeIds.NameShape.IsMatch(a.Offer ?? string.Empty) || a.PricePerSecond < 0
+        // An order names what it accepts (spec#252, its account's own card since spec#291): the offer it asked for and each offer with its
+        // device names. An order by size, and a node's floors (spec#287), are retired (spec#373); their events stay readable.
+        if (!NodeIds.NameShape.IsMatch(cmd.Asked ?? string.Empty)) return;
+        if (cmd.Accepted is not { Count: > 0 } accepted || accepted.Any(a => a is null || !NodeIds.NameShape.IsMatch(a.Offer ?? string.Empty) || a.PricePerSecond < 0
                 || string.IsNullOrWhiteSpace(a.Model) || a.DeviceNames is not { Count: > 0 } names || names.Any(string.IsNullOrWhiteSpace))
-            || accepted.Select(a => a.Offer).Distinct(StringComparer.Ordinal).Count() != accepted.Count)) return;
+            || accepted.Select(a => a.Offer).Distinct(StringComparer.Ordinal).Count() != accepted.Count) return;
         var image = InputText.Sanitise(cmd.Image, ImageMaxLength);
         if (image is null || string.IsNullOrWhiteSpace(cmd.ComputeApi) || string.IsNullOrWhiteSpace(cmd.Currency)) return;
-        if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.PricePerSecond < 0 || cmd.DeadlineSeconds is <= 0 || cmd.ImageBytes <= 0) return;
-        if (cmd.ImageRoomFloorBytes < 0 || cmd.DownloadFloorBytesPerSecond < 0) return;
+        if (cmd.MemoryBytes < 0 || cmd.HostMemoryBytes < 0 || cmd.DeadlineSeconds is <= 0 || cmd.ImageBytes <= 0) return;
         if (cmd.Network is not (null or NetworkSites)) return;
         if (cmd.Network is NetworkSites && (cmd.DiskBytes is null || cmd.Sites is not { Count: > 0 })) return;
         if (cmd.Land == true && cmd.DiskBytes is null) return;
@@ -375,73 +373,11 @@ public class Ordering : AggregateBase
         // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
         var senderId = cmd.Metadata.TryGetValue("sender-id", out var sid) ? sid : null;
         var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
-        // A floor of 0 is none: an order taken while its size has no floor stays on the version it always was (spec#287).
-        var (roomFloor, linkFloor) = (cmd.ImageRoomFloorBytes is > 0 ? cmd.ImageRoomFloorBytes : null, cmd.DownloadFloorBytesPerSecond is > 0 ? cmd.DownloadFloorBytesPerSecond : null);
-        if (byOffer && (roomFloor ?? linkFloor) is not null)
-        {
-            RaiseEvent(new JobQueuedV11(cmd.TenantId, cmd.Asked!, [.. cmd.Accepted!.Select(a => new AcceptedOffer(a.Offer, a.PricePerSecond, a.Model.Trim(), [.. a.DeviceNames!.Select(n => n.Trim())]))], image, cmd.Args ?? [],
-                cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi, cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, cmd.ImageBytes, roomFloor, linkFloor, cmd.Inputs ?? [],
-                cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, cmd.Land == true, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
-            if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
-                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
-        }
-        else if ((roomFloor ?? linkFloor) is not null)
-        {
-            RaiseEvent(new JobQueuedV10(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-                cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, cmd.ImageBytes, roomFloor, linkFloor, cmd.Inputs ?? [], cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, cmd.Land == true,
-                cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
-            if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
-                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
-        }
-        else if (byOffer)
-        {
-            RaiseEvent(new JobQueuedV9(cmd.TenantId, cmd.Asked!, [.. cmd.Accepted!.Select(a => new AcceptedOffer(a.Offer, a.PricePerSecond, a.Model.Trim(), [.. a.DeviceNames!.Select(n => n.Trim())]))], image, cmd.Args ?? [],
-                cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi, cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, cmd.ImageBytes, cmd.Inputs ?? [],
-                cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, cmd.Land == true, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
-            if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
-                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
-        }
-        else if (cmd.Land == true)
-        {
-            RaiseEvent(new JobQueuedV8(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-                cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes!.Value, cmd.ImageBytes, cmd.Inputs ?? [], cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, true, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
-            if (cmd.ResolvedInputs is { Count: > 0 } resolved)
-                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
-        }
-        else if (cmd.Port is { } port)
-        {
-            RaiseEvent(new JobQueuedV7(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-                cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes!.Value, cmd.ImageBytes, cmd.Inputs ?? [], cmd.Network, cmd.Network is null ? null : cmd.Sites, port, cmd.Endpoint!, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
-            if (cmd.ResolvedInputs is { Count: > 0 } resolved)
-                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
-        }
-        else if (cmd.Network is { } network)
-        {
-            RaiseEvent(new JobQueuedV6(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-                cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes!.Value, cmd.ImageBytes, cmd.Inputs ?? [], network, cmd.Sites!, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
-            if (cmd.ResolvedInputs is { Count: > 0 } resolved)
-                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
-        }
-        else if (cmd.ImageBytes is > 0 and var imageBytes)
-        {
-            RaiseEvent(new JobQueuedV4(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-                cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, imageBytes, cmd.Inputs ?? [], cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
-            if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
-                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
-        }
-        else if (cmd.DiskBytes is { } disk)
-        {
-            RaiseEvent(new JobQueuedV3(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-                cmd.ComputeVersion, cmd.HostMemoryBytes, disk, cmd.Inputs ?? [], cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
-            if (cmd.ResolvedInputs is { Count: > 0 } resolved)
-                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
-        }
-        else if (cmd.HostMemoryBytes is { } host)
-            RaiseEvent(new JobQueuedV2(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-                cmd.ComputeVersion, host, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
-        else
-            RaiseEvent(new JobQueuedV1(cmd.TenantId, cmd.Size!, image, cmd.Args ?? [], cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi,
-                cmd.ComputeVersion, cmd.PricePerSecond, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+        RaiseEvent(new JobQueuedV9(cmd.TenantId, cmd.Asked!, [.. accepted.Select(a => new AcceptedOffer(a.Offer, a.PricePerSecond, a.Model.Trim(), [.. a.DeviceNames!.Select(n => n.Trim())]))], image, cmd.Args ?? [],
+            cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi, cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, cmd.ImageBytes, cmd.Inputs ?? [],
+            cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, cmd.Land == true, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
+        if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
+            RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
     }
 
     /// <summary>One file of an order that asked to land its results is stored. Whatever the order's phase, since a file may finish uploading as it ends; the same name twice adds nothing.</summary>
@@ -455,8 +391,8 @@ public class Ordering : AggregateBase
 
     /// <summary>
     /// The process manager places the order on a node's device. Only a live order of this account not placed yet, on a node whose
-    /// id is the one its account and name make. An order by an offer or a filter is placed only as one of the offers it accepts, at that
-    /// offer's queued price (spec#253); an order by size names no offer.
+    /// id is the one its account and name make, as one of the offers it accepts, at that offer's queued price (spec#253); an order by size,
+    /// taken before spec#373, accepts none and is never placed.
     /// </summary>
     public void Place(PlaceJob cmd, DateTime utcNow)
     {
@@ -467,17 +403,9 @@ public class Ordering : AggregateBase
         if (!string.Equals(cmd.NodeId, NodeIds.Of(cmd.NodeTenantId, cmd.Node!), StringComparison.Ordinal)) return;
         if (_tried.Contains(cmd.NodeId)) return;
         var placedAt = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
-        if (_accepted is not null)
-        {
-            if (_accepted.FirstOrDefault(a => string.Equals(a.Offer, cmd.Offer, StringComparison.Ordinal)) is not { } sold) return;
-            RaiseEvent(new JobPlacedV3(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, _diskBytes, sold.Offer, sold.Model, sold.PricePerSecond, placedAt, Metadata(cmd.Metadata)));
-            return;
-        }
-        if (cmd.Offer is not null) return;
-        if (_diskBytes is { } disk)
-            RaiseEvent(new JobPlacedV2(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, disk, placedAt, Metadata(cmd.Metadata)));
-        else
-            RaiseEvent(new JobPlacedV1(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, placedAt, Metadata(cmd.Metadata)));
+        // An order by size (taken before spec#373) accepts no offer and is placed no more.
+        if (_accepted?.FirstOrDefault(a => string.Equals(a.Offer, cmd.Offer, StringComparison.Ordinal)) is not { } sold) return;
+        RaiseEvent(new JobPlacedV3(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, _diskBytes, sold.Offer, sold.Model, sold.PricePerSecond, placedAt, Metadata(cmd.Metadata)));
     }
 
     /// <summary>

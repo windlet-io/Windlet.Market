@@ -23,14 +23,14 @@ public class OrderingTests
     {
         _market.Send("run-job");
 
-        var queued = _market.OrderEvents.Single() as JobQueuedV1;
+        var queued = _market.OrderEvents.Single() as JobQueuedV9;
         Assert.That(queued, Is.Not.Null);
         Assert.Multiple(() =>
         {
             Assert.That(queued!.TenantId, Is.EqualTo(MarketHarness.Orderer));
-            Assert.That((queued.Size, queued.Image, queued.Args), Is.EqualTo(("gpu-24g", "ghcr.io/example/train:1.2", (IList<string>)["--epochs", "3"])));
+            Assert.That((queued.Asked, queued.Image, queued.Args), Is.EqualTo((MarketHarness.Offer, "ghcr.io/example/train:1.2", (IList<string>)["--epochs", "3"])));
             Assert.That((queued.MemoryBytes, queued.ComputeApi, queued.ComputeVersion), Is.EqualTo((25769803776L, "cuda", "12.4")));
-            Assert.That((queued.PricePerSecond, queued.Currency), Is.EqualTo((0.0004m, "EUR")));
+            Assert.That((queued.Accepted.Single().PricePerSecond, queued.Currency), Is.EqualTo((0.0004m, "EUR")));
             Assert.That((queued.SenderId, queued.SenderKind), Is.EqualTo(("acct-ada", "agent")));
             Assert.That(queued.QueuedAt, Is.EqualTo(MarketHarness.Start), "the edge's stamp");
             Assert.That(queued.Metadata["tenant-id"], Is.EqualTo(MarketHarness.Orderer));
@@ -38,25 +38,24 @@ public class OrderingTests
     }
 
     [Test]
-    public void An_order_whose_size_has_a_host_memory_floor_is_taken_on_the_second_version_with_it_and_placed_as_any()
+    public void An_order_with_a_host_memory_floor_is_taken_with_it_and_placed_as_any()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["HostMemoryBytes"] = 68719476736L });
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["HostMemoryBytes"] = 68719476736L });
 
-        var queued = _market.OrderEvents.Single() as JobQueuedV2;
+        var queued = _market.OrderEvents.Single() as JobQueuedV9;
         Assert.That(queued, Is.Not.Null, "a redelivery adds nothing");
         Assert.Multiple(() =>
         {
-            Assert.That((queued!.TenantId, queued.Size, queued.Image, queued.Args), Is.EqualTo((MarketHarness.Orderer, "gpu-24g", "ghcr.io/example/train:1.2", (IList<string>)["--epochs", "3"])));
+            Assert.That((queued!.TenantId, queued.Asked, queued.Image, queued.Args), Is.EqualTo((MarketHarness.Orderer, MarketHarness.Offer, "ghcr.io/example/train:1.2", (IList<string>)["--epochs", "3"])));
             Assert.That((queued.MemoryBytes, queued.ComputeApi, queued.ComputeVersion, queued.HostMemoryBytes), Is.EqualTo((25769803776L, "cuda", "12.4", (long?)68719476736L)));
-            Assert.That((queued.DeadlineSeconds, queued.PricePerSecond, queued.Currency, queued.SenderId, queued.SenderKind), Is.EqualTo(((int?)600, 0.0004m, "EUR", "acct-ada", "agent")));
+            Assert.That((queued.DeadlineSeconds, queued.Currency, queued.SenderId, queued.SenderKind), Is.EqualTo(((int?)600, "EUR", "acct-ada", "agent")));
             Assert.That((queued.QueuedAt, queued.Metadata["tenant-id"]), Is.EqualTo((MarketHarness.Start, MarketHarness.Orderer)));
         });
 
         _market.NodeUp();
         _market.Place();
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Single().Device, Is.EqualTo("gpu-0"));
-        Assert.That(_market.OrderEvents.OfType<JobQueuedV1>(), Is.Empty, "an order with no host floor is queued on the first version, as before");
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Single().Device, Is.EqualTo("gpu-0"));
     }
 
     [Test]
@@ -73,7 +72,7 @@ public class OrderingTests
         _market.NodeUp();
         _market.OrderPlaced();
 
-        var placed = _market.OrderEvents.OfType<JobPlacedV1>().Single();
+        var placed = _market.OrderEvents.OfType<JobPlacedV3>().Single();
         Assert.That((placed.NodeId, placed.Node, placed.NodeTenantId, placed.Device),
             Is.EqualTo((MarketHarness.NodeId, MarketHarness.NodeName, MarketHarness.Host, "gpu-0")));
         Assert.That(placed.PlacedAt, Is.EqualTo(_market.Now));
@@ -86,11 +85,11 @@ public class OrderingTests
         _market.Send("run-job");
         _market.Send("place-job", new Dictionary<string, dynamic?> { ["NodeId"] = MarketHarness.NodeId, ["TenantId"] = "acct-eve" });
         _market.Send("place-job", new Dictionary<string, dynamic?> { ["NodeId"] = Domain.Services.NodeIds.Of("acct-other", MarketHarness.NodeName) });
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>(), Is.Empty, "another account's order, and an id that is not lab-a's");
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>(), Is.Empty, "another account's order, and an id that is not lab-a's");
 
         _market.Place();
         _market.Place(device: "gpu-1");
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Single().Device, Is.EqualTo("gpu-0"), "a redelivery or a second placement adds nothing");
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Single().Device, Is.EqualTo("gpu-0"), "a redelivery or a second placement adds nothing");
     }
 
     [Test]
@@ -102,7 +101,7 @@ public class OrderingTests
         _market.Send("run-job");
         _market.Send("stop-job");
         _market.Place();
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>(), Is.Empty, "an ended order is never placed");
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>(), Is.Empty, "an ended order is never placed");
     }
 
     [Test]
@@ -304,7 +303,7 @@ public class OrderingTests
     private void Ended(string type = "JobFinished") => _market.Fact(type, "f-end");
 
     [Test]
-    public void An_order_with_a_disk_and_inputs_is_taken_on_the_third_version_and_its_inputs_are_resolved_once_and_it_is_placed_with_its_disk()
+    public void An_order_with_a_disk_and_inputs_is_taken_with_them_its_inputs_resolved_once_and_it_is_placed_with_its_disk()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?>
         {
@@ -315,15 +314,14 @@ public class OrderingTests
         _market.NodeUp();
         _market.Place();
 
-        var queued = _market.OrderEvents.OfType<JobQueuedV3>().Single();
-        Assert.That((queued.DiskBytes, queued.Inputs), Is.EqualTo((107374182400L, (IList<string>)["data/", "orders/6c1d7b8f-2e3a-4f4b-8c9d-8e7f6a5b4c3d/"])));
+        var queued = _market.OrderEvents.OfType<JobQueuedV9>().Single();
+        Assert.That((queued.DiskBytes, queued.Inputs), Is.EqualTo(((long?)107374182400L, (IList<string>)["data/", "orders/6c1d7b8f-2e3a-4f4b-8c9d-8e7f6a5b4c3d/"])));
         Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>().Single().Inputs, Is.EqualTo(new[] { new ResolvedInput("data/a.csv", 10) }));
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV2>().Single().DiskBytes, Is.EqualTo(107374182400L));
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>(), Is.Empty);
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Single().DiskBytes, Is.EqualTo(107374182400L));
     }
 
     [Test]
-    public void An_order_with_its_images_size_is_taken_on_the_fourth_version_with_or_without_a_disk()
+    public void An_order_with_its_images_size_is_taken_with_it_and_placed_with_its_disk()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?>
         {
@@ -335,11 +333,10 @@ public class OrderingTests
         _market.NodeUp();
         _market.Place();
 
-        var queued = _market.OrderEvents.OfType<JobQueuedV4>().Single();
-        Assert.That((queued.DiskBytes, queued.ImageBytes, queued.Inputs), Is.EqualTo(((long?)107374182400L, 9_050_000_000L, (IList<string>)["data/"])));
+        var queued = _market.OrderEvents.OfType<JobQueuedV9>().Single();
+        Assert.That((queued.DiskBytes, queued.ImageBytes, queued.Inputs), Is.EqualTo(((long?)107374182400L, (long?)9_050_000_000L, (IList<string>)["data/"])));
         Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>().Single().Inputs, Is.EqualTo(new[] { new ResolvedInput("data/a.csv", 10) }));
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV2>().Single().DiskBytes, Is.EqualTo(107374182400L), "placed with its disk, as on the third");
-        Assert.That(_market.OrderEvents.OfType<JobQueuedV3>(), Is.Empty);
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Single().DiskBytes, Is.EqualTo(107374182400L), "placed with its disk");
     }
 
     [Test]
@@ -352,7 +349,7 @@ public class OrderingTests
     }
 
     [Test]
-    public void An_order_with_a_network_is_taken_on_the_sixth_version_with_its_sites_and_placed_with_its_disk()
+    public void An_order_with_a_network_is_taken_with_its_sites_and_placed_with_its_disk()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?>
         {
@@ -365,10 +362,10 @@ public class OrderingTests
         _market.NodeUp();
         _market.Place();
 
-        var queued = _market.OrderEvents.OfType<JobQueuedV6>().Single();
-        Assert.That((queued.Network, queued.Sites, queued.DiskBytes, queued.ImageBytes), Is.EqualTo(("sites", (IList<string>)["pypi.org", "huggingface.co"], 107374182400L, (long?)null)));
+        var queued = _market.OrderEvents.OfType<JobQueuedV9>().Single();
+        Assert.That((queued.Network, queued.Sites, queued.DiskBytes, queued.ImageBytes), Is.EqualTo(("sites", (IList<string>?)["pypi.org", "huggingface.co"], (long?)107374182400L, (long?)null)));
         Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>().Single().Inputs, Is.EqualTo(new[] { new ResolvedInput("data/a.csv", 10) }));
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV2>().Single().DiskBytes, Is.EqualTo(107374182400L));
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Single().DiskBytes, Is.EqualTo(107374182400L));
     }
 
     [Test]
@@ -378,16 +375,15 @@ public class OrderingTests
         {
             ["DiskBytes"] = 1000L, ["ImageBytes"] = 500L, ["Network"] = "sites", ["Sites"] = new List<string> { "pypi.org" }
         });
-        Assert.That(_market.OrderEvents.OfType<JobQueuedV6>().Single().ImageBytes, Is.EqualTo(500L));
-        Assert.That(_market.OrderEvents.OfType<JobQueuedV4>(), Is.Empty);
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV9>().Single().ImageBytes, Is.EqualTo(500L));
     }
 
     [Test]
-    public void An_order_that_asks_for_no_network_is_taken_as_it_always_was()
+    public void An_order_that_asks_for_no_network_keeps_no_sites()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1000L, ["Sites"] = new List<string> { "pypi.org" } });
-        Assert.That(_market.OrderEvents.OfType<JobQueuedV3>().Count(), Is.EqualTo(1));
-        Assert.That(_market.OrderEvents.OfType<JobQueuedV6>(), Is.Empty);
+        var queued = _market.OrderEvents.OfType<JobQueuedV9>().Single();
+        Assert.That((queued.Network, queued.Sites), Is.EqualTo(((string?)null, (IList<string>?)null)));
     }
 
     [TestCase("open")]
@@ -425,15 +421,14 @@ public class OrderingTests
     }
 
     [Test]
-    public void An_order_with_a_port_is_taken_on_the_seventh_version_with_its_endpoint_and_no_network()
+    public void An_order_with_a_port_is_taken_with_its_endpoint_and_no_network()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?>
         {
             ["DiskBytes"] = 1000L, ["Port"] = 8080, ["Endpoint"] = "https://order.run.synion.io", ["Sites"] = new List<string> { "pypi.org" }
         });
-        var queued = _market.OrderEvents.OfType<JobQueuedV7>().Single();
-        Assert.That((queued.Port, queued.Endpoint, queued.Network, queued.Sites, queued.DiskBytes), Is.EqualTo((8080, "https://order.run.synion.io", (string?)null, (IList<string>?)null, 1000L)));
-        Assert.That(_market.OrderEvents.OfType<JobQueuedV6>(), Is.Empty);
+        var queued = _market.OrderEvents.OfType<JobQueuedV9>().Single();
+        Assert.That((queued.Port, queued.Endpoint, queued.Network, queued.Sites, queued.DiskBytes), Is.EqualTo(((int?)8080, "https://order.run.synion.io", (string?)null, (IList<string>?)null, (long?)1000L)));
     }
 
     [Test]
@@ -445,8 +440,8 @@ public class OrderingTests
             ["Inputs"] = new List<string> { "data/" },
             ["ResolvedInputs"] = new List<object> { new Dictionary<string, object> { ["Key"] = "data/a.csv", ["Bytes"] = 10L } }
         });
-        var queued = _market.OrderEvents.OfType<JobQueuedV7>().Single();
-        Assert.That((queued.Port, queued.Network, queued.Sites, queued.ImageBytes), Is.EqualTo((11434, "sites", (IList<string>?)["registry.ollama.ai"], (long?)500L)));
+        var queued = _market.OrderEvents.OfType<JobQueuedV9>().Single();
+        Assert.That((queued.Port, queued.Network, queued.Sites, queued.ImageBytes), Is.EqualTo(((int?)11434, "sites", (IList<string>?)["registry.ollama.ai"], (long?)500L)));
         Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>().Count(), Is.EqualTo(1));
     }
 
@@ -511,9 +506,8 @@ public class OrderingTests
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["ImageBytes"] = 1_000_000L });
         _market.NodeUp();
         _market.Place();
-        Assert.That(_market.OrderEvents.OfType<JobQueuedV4>().Single().DiskBytes, Is.Null);
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Count(), Is.EqualTo(1));
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV2>(), Is.Empty);
+        Assert.That(_market.OrderEvents.OfType<JobQueuedV9>().Single().DiskBytes, Is.Null);
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Single().DiskBytes, Is.Null);
     }
 
     [Test]
@@ -579,11 +573,11 @@ public class OrderingTests
         });
 
         _market.Place();
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Count(), Is.EqualTo(1), "never on the node that failed it");
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Count(), Is.EqualTo(1), "never on the node that failed it");
         _market.Fact("JobStarted", "f-late");
         Assert.That(_market.OrderEvents.OfType<NodeFactReportedV1>().Count(), Is.EqualTo(1), "that node's word no longer counts");
         PlaceOn("lab-b");
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Last().NodeId, Is.EqualTo(NodeIds.Of(MarketHarness.Host, "lab-b")));
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Last().NodeId, Is.EqualTo(NodeIds.Of(MarketHarness.Host, "lab-b")));
     }
 
     [Test]
@@ -723,18 +717,16 @@ public class OrderingTests
     }
 
     [Test]
-    public void An_order_that_asks_to_land_its_results_is_taken_on_the_eighth_version_and_one_that_does_not_is_unchanged()
+    public void An_order_that_asks_to_land_its_results_is_taken_saying_so_and_one_that_does_not_says_not()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true });
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second, ["DiskBytes"] = 1024L });
 
         Assert.Multiple(() =>
         {
-            var queued = _market.OrderEvents.OfType<JobQueuedV8>().Single();
-            Assert.That((queued.Land, queued.DiskBytes, queued.Port, queued.Endpoint, queued.Network), Is.EqualTo((true, 1024L, (int?)null, (string?)null, (string?)null)));
-            Assert.That(_market.OrderEvents.OfType<JobQueuedV3>(), Is.Empty, "one queued fact, the one that says it lands");
-            Assert.That(_market.Stream(Second).OfType<JobQueuedV3>().ToList(), Has.Count.EqualTo(1), "the same version as any order with a disk");
-            Assert.That(_market.Stream(Second).OfType<JobQueuedV8>(), Is.Empty);
+            var queued = _market.OrderEvents.OfType<JobQueuedV9>().Single();
+            Assert.That((queued.Land, queued.DiskBytes, queued.Port, queued.Endpoint, queued.Network), Is.EqualTo((true, (long?)1024L, (int?)null, (string?)null, (string?)null)));
+            Assert.That(_market.Stream(Second).OfType<JobQueuedV9>().Single().Land, Is.False);
         });
     }
 
@@ -747,32 +739,20 @@ public class OrderingTests
             ["Inputs"] = new List<string> { "data/" },
             ["ResolvedInputs"] = new List<object> { new Dictionary<string, object> { ["Key"] = "data/a.csv", ["Bytes"] = 10L } }
         });
-        var queued = _market.OrderEvents.OfType<JobQueuedV8>().Single();
-        Assert.That((queued.Port, queued.Endpoint, queued.Network, queued.Sites, queued.ImageBytes), Is.EqualTo(((int?)11434, "https://order.run.synion.io", "sites", (IList<string>?)["registry.ollama.ai"], (long?)500L)));
-        Assert.That(_market.OrderEvents.OfType<JobQueuedV7>(), Is.Empty);
+        var queued = _market.OrderEvents.OfType<JobQueuedV9>().Single();
+        Assert.That((queued.Land, queued.Port, queued.Endpoint, queued.Network, queued.Sites, queued.ImageBytes), Is.EqualTo((true, (int?)11434, "https://order.run.synion.io", "sites", (IList<string>?)["registry.ollama.ai"], (long?)500L)));
         Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>().Count(), Is.EqualTo(1));
     }
 
     [Test]
-    public void An_order_taken_with_its_sizes_floors_for_a_nodes_image_room_and_link_is_on_the_tenth_version_and_one_without_is_unchanged()
+    public void An_order_by_size_or_with_a_nodes_floors_is_refused_by_its_schema()
     {
-        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["ImageBytes"] = 500L, ["ImageRoomFloorBytes"] = 50L << 30, ["DownloadFloorBytesPerSecond"] = 15_000_000L, ["Land"] = true });
-        _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second, ["DiskBytes"] = 1024L, ["ImageRoomFloorBytes"] = 0L, ["DownloadFloorBytesPerSecond"] = 0L });
-
         Assert.Multiple(() =>
         {
-            var queued = _market.OrderEvents.OfType<JobQueuedV10>().Single();
-            Assert.That((queued.ImageRoomFloorBytes, queued.DownloadFloorBytesPerSecond), Is.EqualTo(((long?)(50L << 30), (long?)15_000_000L)), "the floors as its size held them");
-            Assert.That((queued.Size, queued.DiskBytes, queued.ImageBytes, queued.Land), Is.EqualTo(("gpu-24g", (long?)1024L, (long?)500L, true)), "with what the eighth version carries");
-            Assert.That(_market.OrderEvents.OfType<JobQueuedV8>(), Is.Empty, "one queued fact");
-            Assert.That(_market.Stream(Second).Single(), Is.InstanceOf<JobQueuedV3>(), "a floor of 0 is none: the version it always was");
+            Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["Size"] = "gpu-24g" }), Throws.ArgumentException, "spec#373");
+            Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["DownloadFloorBytesPerSecond"] = 15_000_000L }), Throws.ArgumentException);
+            Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["Asked"] = null }), Throws.ArgumentException, "an order names what it accepts");
         });
-    }
-
-    [Test]
-    public void An_order_with_a_negative_floor_is_refused_by_its_schema()
-    {
-        Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["DownloadFloorBytesPerSecond"] = -1L }), Throws.ArgumentException.With.Message.Contains("DownloadFloorBytesPerSecond"));
 
         Assert.That(_market.OrderEvents, Is.Empty);
     }

@@ -8,7 +8,8 @@
   "data": {
     "CorrelationId": "5b0c6a7e-1d2f-4e3a-9b8c-7d6e5f4a3b2c",
     "TenantId": "acct-ada",
-    "Size": "gpu-24g",
+    "Asked": "rtx-4090",
+    "Accepted": [{ "Offer": "rtx-4090", "PricePerSecond": 0.0004, "Model": "RTX 4090", "DeviceNames": ["NVIDIA GeForce RTX 4090"] }],
     "Image": "ghcr.io/example/train:1.2",
     "Args": ["--epochs", "3"],
     "DeadlineSeconds": 600,

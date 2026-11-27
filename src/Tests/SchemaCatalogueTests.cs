@@ -131,7 +131,7 @@ public class SchemaCatalogueTests
         var catalogue = SchemaCatalogue.FromDirectory();
         var refused = new (string sample, string field, dynamic? value)[]
         {
-            ("run-job", "TenantId", "  "), ("run-job", "Image", "   "), ("run-job", "Size", "GPU 24"), ("run-job", "Size", "gpu\n"),
+            ("run-job", "TenantId", "  "), ("run-job", "Image", "   "), ("run-job", "Asked", "GPU 24"), ("run-job", "Asked", "gpu\n"),
             ("run-job", "DeadlineSeconds", 0), ("run-job", "MemoryBytes", -1), ("run-job", "PricePerSecond", -0.1), ("run-job", "Currency", "eur"),
             ("run-job", "CorrelationId", "not-a-uuid"), ("register-node", "Name", "Lab A"), ("register-node", "KeyHash", "abc"),
             ("register-node", "TenantId", " "), ("revoke-node-key", "Node", "lab_a"), ("mark-node-idle", "Since", "yesterday"), ("mark-node-idle", "Since", null), ("mark-node-active", "Node", "Lab A"), ("stop-job", "TenantId", " "),
@@ -176,7 +176,7 @@ public class SchemaCatalogueTests
     public void A_resolved_inputs_key_is_at_most_256_bytes()
     {
         var catalogue = SchemaCatalogue.FromDirectory();
-        string Payload(int length) => "{\"CorrelationId\":\"5b0c6a7e-1d2f-4e3a-9b8c-7d6e5f4a3b2c\",\"TenantId\":\"a\",\"Size\":\"s\",\"Image\":\"i\",\"MemoryBytes\":1,\"ComputeApi\":\"cuda\",\"PricePerSecond\":1,\"Currency\":\"EUR\",\"ResolvedInputs\":[{\"Key\":\"" + new string('a', length) + "\",\"Bytes\":1}]}";
+        string Payload(int length) => "{\"CorrelationId\":\"5b0c6a7e-1d2f-4e3a-9b8c-7d6e5f4a3b2c\",\"TenantId\":\"a\",\"Asked\":\"s\",\"Accepted\":[{\"Offer\":\"s\",\"PricePerSecond\":0,\"Model\":\"m\",\"DeviceNames\":[\"d\"]}],\"Image\":\"i\",\"MemoryBytes\":1,\"ComputeApi\":\"cuda\",\"PricePerSecond\":1,\"Currency\":\"EUR\",\"ResolvedInputs\":[{\"Key\":\"" + new string('a', length) + "\",\"Bytes\":1}]}";
         Assert.That(catalogue.Validate("run-job/1.0", Payload(256)), Is.Null);
         Assert.That(catalogue.Validate("run-job/1.0", Payload(257)), Is.Not.Null);
     }

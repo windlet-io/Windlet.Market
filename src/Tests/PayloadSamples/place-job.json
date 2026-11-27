@@ -11,6 +11,7 @@
     "NodeId": "00000000-0000-0000-0000-000000000000",
     "Node": "lab-a",
     "NodeTenantId": "acct-host",
-    "Device": "gpu-0"
+    "Device": "gpu-0",
+    "Offer": "rtx-4090"
   }
 }

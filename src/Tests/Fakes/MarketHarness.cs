@@ -44,8 +44,11 @@ public sealed class MarketHarness
         Send("mark-node-up");
     }
 
-    /// <summary>The process manager places the sample order (or another) on the node's gpu-0, as the accepted offer its card sells as when it names one.</summary>
-    public void Place(string orderId = OrderId, string device = "gpu-0", string? offer = null) =>
+    /// <summary>The offer the sample order accepts, its card's (run-job.json).</summary>
+    public const string Offer = "rtx-4090";
+
+    /// <summary>The process manager places the sample order (or another) on the node's gpu-0, as the accepted offer its card sells as.</summary>
+    public void Place(string orderId = OrderId, string device = "gpu-0", string? offer = Offer) =>
         Send("place-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = orderId, ["NodeId"] = NodeId, ["Device"] = device, ["Offer"] = offer });
 
     /// <summary>The sample order, queued and placed on the node.</summary>

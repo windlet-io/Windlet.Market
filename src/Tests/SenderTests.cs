@@ -37,7 +37,7 @@ public class SenderTests
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["SenderId"] = "admin-1", ["SenderKind"] = "admin" });
 
-        var queued = (JobQueuedV1)_market.OrderEvents.Single();
+        var queued = (JobQueuedV9)_market.OrderEvents.Single();
         Assert.That((queued.SenderId, queued.SenderKind), Is.EqualTo(("admin-1", "admin")));
         Assert.That(Senders, Is.EqualTo(new[] { ((string?)"admin-1", (string?)"admin") }));
     }
@@ -66,8 +66,8 @@ public class SenderTests
         });
         _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "node-lost", ["SenderId"] = "market-pm", ["SenderKind"] = "system" });
 
-        var decided = _market.OrderEvents.Where(e => e is JobPlacedV1 or JobRequeuedV1).ToList();
-        Assert.That(decided.Select(e => e.GetType().Name), Is.EqualTo(new[] { nameof(JobPlacedV1), nameof(JobRequeuedV1) }));
+        var decided = _market.OrderEvents.Where(e => e is JobPlacedV3 or JobRequeuedV1).ToList();
+        Assert.That(decided.Select(e => e.GetType().Name), Is.EqualTo(new[] { nameof(JobPlacedV3), nameof(JobRequeuedV1) }));
         Assert.That(decided.Select(e => (e.Metadata[Sender.IdKey], e.Metadata[Sender.KindKey], e.Metadata["tenant-id"])),
             Is.All.EqualTo(("market-pm", "system", MarketHarness.Orderer)));
         Assert.That(decided.SelectMany(e => e.Metadata.Keys), Has.None.EqualTo("command-type"), "the order's own metadata, the command's sender alone carried over");
@@ -98,7 +98,7 @@ public class SenderTests
         _market.Send("stop-job", agent);
 
         var facts = _market.OrderEvents.Where(e => e.Metadata.TryGetValue(Sender.KindKey, out var kind) && kind == "agent").ToList();
-        Assert.That(facts.Select(e => e.GetType().Name), Does.Contain(nameof(JobQueuedV1)).And.Contain(nameof(JobStoppingV1)));
+        Assert.That(facts.Select(e => e.GetType().Name), Does.Contain(nameof(JobQueuedV9)).And.Contain(nameof(JobStoppingV1)));
         Assert.That(facts.Select(e => (e.Metadata[Sender.KeyKey], e.Metadata[Sender.KeyLabelKey])), Is.All.EqualTo(("k-2", "ci runner")),
             "which of the account's keys did it, by its id and its label, so it reads by its label once revoked (spec#311)");
     }

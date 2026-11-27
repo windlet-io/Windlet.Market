@@ -12,7 +12,7 @@ repository's own that it holds every change to, and what its reviewer reads with
 - A command exists only when it has a schema (`src/Adapter/Schemas/<command>/1.0/schema.json`, with `x-source: market`,
   `x-scope`, and `x-sender: person` where only the signed-in person sends it), a mapper, a handler in the Worker, a
   payload sample and a test. The edge validates and gates its own catalogue before the command is queued, and writes
-  what it alone knows after validation (an order's floors and price from its menu, a node key's hash); the
+  what it alone knows after validation (an order's floors and the offers it accepts, a node key's hash); the
   Worker validates against this catalogue before it maps.
 - Who sent a command is its sender, declared by no schema and recorded in its events' metadata (an order's `JobQueued`
   also keeps it as its own fields, as it did before spec#149): the edge writes `SenderId` and `SenderKind`

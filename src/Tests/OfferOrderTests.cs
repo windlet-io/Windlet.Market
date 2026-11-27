@@ -4,10 +4,10 @@ using Tests.Fakes;
 namespace Tests;
 
 /// <summary>
-/// An order by an offer or a filter (behavioralstate/spec#252): JobQueuedV9 records what it asked for and the offers it accepts, each at
-/// the price it had when the order was queued with its model and the device names its cards are matched by, and no size; it is billed at
-/// the highest accepted price until its placement (spec#253) names the offer its card sells as, as JobPlacedV3, which sets that offer's price.
-/// An order by size stays on the versions it always was, and names no offer.
+/// An order by what it accepts (behavioralstate/spec#252; its account's own card since spec#291): JobQueuedV9 records what it asked for and
+/// the offers it accepts, each at the price it had when the order was queued with its model and the device names its cards are matched by;
+/// it is billed at the highest accepted price until its placement (spec#253) names the offer its card sells as, as JobPlacedV3, which sets
+/// that offer's price. An order by size is retired (spec#373), and one taken before it is never placed.
 /// </summary>
 public class OfferOrderTests
 {
@@ -26,7 +26,7 @@ public class OfferOrderTests
     {
         var fields = new Dictionary<string, dynamic?>
         {
-            ["Size"] = null, ["Asked"] = "cuda-24gb", ["PricePerSecond"] = 0.00019m,
+            ["Asked"] = "cuda-24gb", ["PricePerSecond"] = 0.00019m,
             ["Accepted"] = new List<object> { Offer("rtx-3090", 0.00008m), Offer("rtx-4090", 0.00011m), Offer("rtx-5090", 0.00019m) }
         };
         foreach (var (k, v) in more ?? []) fields[k] = v;
@@ -53,34 +53,12 @@ public class OfferOrderTests
     }
 
     [Test]
-    public void An_order_by_a_filter_with_floors_for_a_nodes_image_room_and_link_is_taken_on_the_eleventh_version()
-    {
-        _market.Send("run-job", ByFilter(new() { ["DiskBytes"] = 1024L, ["ImageRoomFloorBytes"] = 50L << 30, ["DownloadFloorBytesPerSecond"] = 15_000_000L }));
-
-        var queued = _market.OrderEvents.OfType<JobQueuedV11>().Single();
-        Assert.Multiple(() =>
-        {
-            Assert.That((queued.ImageRoomFloorBytes, queued.DownloadFloorBytesPerSecond), Is.EqualTo(((long?)(50L << 30), (long?)15_000_000L)));
-            Assert.That((queued.Asked, queued.Accepted.Count, queued.DiskBytes), Is.EqualTo(("cuda-24gb", 3, (long?)1024L)), "with what the ninth version carries");
-            Assert.That(_market.OrderEvents.OfType<JobQueuedV9>(), Is.Empty);
-        });
-    }
-
-    [Test]
-    public void An_order_by_size_stays_on_the_version_it_always_was()
-    {
-        _market.Send("run-job");
-
-        Assert.That(_market.OrderEvents.Single(), Is.InstanceOf<JobQueuedV1>());
-    }
-
-    [Test]
-    public void An_order_naming_a_size_and_an_offer_or_neither_is_refused_by_its_schema()
+    public void An_order_naming_a_size_or_no_offer_is_refused_by_its_schema()
     {
         Assert.Multiple(() =>
         {
             Assert.That(() => _market.Send("run-job", ByFilter(new() { ["Size"] = "gpu-24g" })), Throws.ArgumentException);
-            Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["Size"] = null }), Throws.ArgumentException);
+            Assert.That(() => _market.Send("run-job", ByFilter(new() { ["Asked"] = null })), Throws.ArgumentException);
             Assert.That(() => _market.Send("run-job", ByFilter(new() { ["Accepted"] = null })), Throws.ArgumentException, "an offer's order names the offers it accepts");
             Assert.That(() => _market.Send("run-job", ByFilter(new() { ["Accepted"] = new List<object>() })), Throws.ArgumentException);
         });
@@ -152,20 +130,8 @@ public class OfferOrderTests
         _market.NodeUp();
         _market.Send("run-job", ByFilter(new() { ["Asked"] = "rtx-4090", ["Accepted"] = new List<object> { Offer("rtx-4090", 0.0004m) } }));
         _market.Place(offer: "rtx-3090");
-        _market.Place();
+        _market.Place(offer: null);
 
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Concat<object>(_market.OrderEvents.OfType<JobPlacedV1>()), Is.Empty);
-    }
-
-    [Test]
-    public void An_order_by_size_is_never_placed_naming_an_offer()
-    {
-        _market.NodeUp();
-        _market.Send("run-job");
-        _market.Place(offer: "rtx-3090");
-        _market.Place();
-
-        Assert.That(_market.OrderEvents.OfType<JobPlacedV1>().Single().Device, Is.EqualTo("gpu-0"));
         Assert.That(_market.OrderEvents.OfType<JobPlacedV3>(), Is.Empty);
     }
 
