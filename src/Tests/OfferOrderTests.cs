@@ -130,7 +130,7 @@ public class OfferOrderTests
         _market.NodeUp();
         _market.Send("run-job", ByFilter(new() { ["Asked"] = "rtx-4090", ["Accepted"] = new List<object> { Offer("rtx-4090", 0.0004m) } }));
         _market.Place(offer: "rtx-3090");
-        _market.Place(offer: null);
+        Assert.That(() => _market.Place(offer: null), Throws.ArgumentException.With.Message.Contains("Offer"), "the schema refuses a placement that names no offer");
 
         Assert.That(_market.OrderEvents.OfType<JobPlacedV3>(), Is.Empty);
     }
