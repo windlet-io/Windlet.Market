@@ -7,7 +7,7 @@ namespace Tests;
 /// <summary>
 /// Orders on the streams from before spec#373. Every version stays readable. An order queued by size is never placed now, but its stop
 /// still ends it. One that was already placed runs to its end, is metered at its own price and currency, and keeps its output if it
-/// asked for a disk. An order by an offer with node floors (JobQueuedV11) is still placed by its offer, and its floors are ignored.
+/// asked for a disk. An order by an offer with node floors (JobQueuedV11) is still placed by its offer and runs, is metered and keeps its output as one queued now does.
 /// </summary>
 public class RetiredOrderTests
 {
@@ -85,7 +85,7 @@ public class RetiredOrderTests
     }
 
     [Test]
-    public void An_order_by_an_offer_with_node_floors_is_still_placed_by_its_offer()
+    public void An_order_by_an_offer_with_node_floors_is_still_placed_by_its_offer_and_metered_in_its_currency_with_its_disk()
     {
         var accepted = new AcceptedOffer(MarketHarness.Offer, Price, "RTX 4090", ["NVIDIA GeForce RTX 4090"]);
         _market.Store.EventStore[MarketHarness.OrderId] =
@@ -96,8 +96,15 @@ public class RetiredOrderTests
         _market.NodeUp();
 
         _market.Place();
+        _market.Fact("JobStarted", "f-start");
+        _market.Advance(TimeSpan.FromSeconds(100));
+        _market.Fact("JobFinished", "f-end");
+        _market.Send("store-job-output");
 
         var placed = _market.OrderEvents.OfType<JobPlacedV3>().Single();
-        Assert.That((placed.Offer, placed.PricePerSecond), Is.EqualTo((MarketHarness.Offer, Price)));
+        Assert.That((placed.Offer, placed.PricePerSecond, placed.DiskBytes), Is.EqualTo((MarketHarness.Offer, Price, (long?)Disk)));
+        var metered = _market.OrderEvents.OfType<RunMeteredV1>().Single();
+        Assert.That((metered.Seconds, metered.PricePerSecond, metered.AmountMillionths, metered.Currency), Is.EqualTo((100L, Price, 40_000L, Currency)));
+        Assert.That(_market.OrderEvents.OfType<OutputsStoredV1>().Count(), Is.EqualTo(1), "its disk's output is stored");
     }
 }
