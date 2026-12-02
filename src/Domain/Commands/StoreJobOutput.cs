@@ -10,6 +10,7 @@ public class StoreJobOutput : Command
     public List<StoredFile>? Files { get; set; }
     public bool FilesTruncated { get; set; }
     public int Seconds { get; set; }
+    public string? Archive { get; set; }
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
 }
 
@@ -17,4 +18,5 @@ public class StoredFile
 {
     public string Path { get; set; } = string.Empty;
     public long Bytes { get; set; }
+    public long? Offset { get; set; }
 }

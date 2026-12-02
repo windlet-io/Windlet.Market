@@ -717,6 +717,25 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_output_that_names_its_archive_is_stored_with_it_and_where_each_file_begins()
+    {
+        Started();
+        Ended();
+        var files = Enumerable.Range(0, 150).Select(i => new Dictionary<string, object> { ["Path"] = $"f{i}", ["Bytes"] = 1L, ["Offset"] = 512L + 1024L * i }).Cast<object>().ToList();
+        _market.Send("store-job-output", new Dictionary<string, dynamic?> { ["Files"] = files, ["Bytes"] = 153_600L, ["Archive"] = "output.tar" });
+
+        var stored = _market.OrderEvents.OfType<OutputsStoredV2>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((stored.Archive, stored.FileCount, stored.Files.Count, stored.Files[1]), Is.EqualTo(("output.tar", 150, 100, new ArchivedFile("f1", 1L, 1536L))));
+            Assert.That(_market.OrderEvents.OfType<OutputListedV2>().Single().Files[0], Is.EqualTo(new ArchivedFile("f100", 1L, 512L + 1024L * 100)));
+            Assert.That(_market.OrderEvents.OfType<OutputsStoredV1>().Concat<Evento.Event>(_market.OrderEvents.OfType<OutputListedV1>()), Is.Empty, "V1 only when the archive is not named");
+        });
+        _market.Send("fail-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputFailedV1>(), Is.Empty, "stored already");
+    }
+
+    [Test]
     public void An_order_that_asks_to_land_its_results_is_taken_saying_so_and_one_that_does_not_says_not()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true });

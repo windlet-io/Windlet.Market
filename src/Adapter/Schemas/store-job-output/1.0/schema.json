@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "StoreJobOutput",
-  "description": "Records that an order's output archive is stored, sent with the platform's credential by the edge once it has completed the node's upload and read the object's size. Only for an order that told JobStarted and ended JobFinished, JobStopped or a JobFailed saying output_follows whose output is pending, once; a repeat records nothing. Files is the node's word, at most 1,000: the first 100 go on the fact, the rest on listing facts. Produces: OutputsStoredV1, then OutputListedV1 for each further 100 files.",
+  "description": "Records that an order's output archive is stored, sent with the platform's credential by the edge once it has completed the node's upload and read the object's size. Only for an order that told JobStarted and ended JobFinished, JobStopped or a JobFailed saying output_follows whose output is pending, once; a repeat records nothing. Files is the node's word, at most 1,000: the first 100 go on the fact, the rest on listing facts. Produces: OutputsStoredV1, then OutputListedV1 for each further 100 files; with Archive, OutputsStoredV2 and OutputListedV2.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id." },
@@ -14,7 +14,8 @@
         "type": "object",
         "properties": {
           "Path": { "type": "string", "minLength": 1, "maxLength": 256 },
-          "Bytes": { "type": "integer", "minimum": 0 }
+          "Bytes": { "type": "integer", "minimum": 0 },
+          "Offset": { "type": "integer", "minimum": 0, "description": "Where the file's bytes begin in an output.tar, so a byte range reads it alone (spec#389); none in an output.tar.gz." }
         },
         "required": ["Path", "Bytes"],
         "additionalProperties": false
@@ -22,7 +23,8 @@
       "description": "The archive's files, as the node listed them."
     },
     "FilesTruncated": { "type": "boolean", "description": "True when the node's listing was cut." },
-    "Seconds": { "type": "integer", "minimum": 0, "description": "How long the pack and upload took, reported by the node." }
+    "Seconds": { "type": "integer", "minimum": 0, "description": "How long the pack and upload took, reported by the node." },
+    "Archive": { "type": "string", "enum": ["output.tar", "output.tar.gz"], "description": "The archive's name under the order (spec#389): output.tar, plain, whose files say where each begins, or output.tar.gz. Named, the facts are OutputsStoredV2 and OutputListedV2 with it and each file's Offset; unnamed, OutputsStoredV1 and OutputListedV1, an output.tar.gz." }
   },
   "required": ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds"],
   "additionalProperties": false,
