@@ -150,6 +150,32 @@ public class SchemaCatalogueTests
     }
 
     [Test]
+    public void An_output_tar_says_where_every_file_begins_and_no_other_archive_says_it_of_any()
+    {
+        var catalogue = SchemaCatalogue.FromDirectory();
+        string? Check(string? archive, long? offset)
+        {
+            var data = JsonNode.Parse(File.ReadAllText(Path.Combine(SamplesRoot, "store-job-output.json")))!["data"]!.AsObject();
+            if (archive != null) data["Archive"] = archive;
+            if (offset != null)
+                foreach (var file in data["Files"]!.AsArray())
+                    file!["Offset"] = offset;
+            return catalogue.Validate("store-job-output/1.0", data.ToJsonString());
+        }
+        Assert.Multiple(() =>
+        {
+            Assert.That(Check("output.tar", 512), Is.Null);
+            Assert.That(Check("output.tar.gz", null), Is.Null);
+            Assert.That(Check(null, null), Is.Null);
+            Assert.That(Check("output.tar", null), Does.Contain("Offset"), "an output.tar with a file that does not say where it begins");
+            Assert.That(Check("output.tar", -1), Does.Contain("Offset"));
+            Assert.That(Check("output.tar.gz", 512), Does.Contain("Offset"), "an offset into a gzip stream");
+            Assert.That(Check(null, 512), Does.Contain("Offset"), "an offset the unnamed archive would drop");
+            Assert.That(Check("output.zip", 512), Does.Contain("Archive"));
+        });
+    }
+
+    [Test]
     public void A_message_without_a_schema_or_a_source_is_refused_by_name()
     {
         var sut = new Worker(new InMemoryDomainRepository(), new WorkerOptions(), NullLogger.Instance, SchemaCatalogue.FromDirectory());

@@ -15,7 +15,7 @@
         "properties": {
           "Path": { "type": "string", "minLength": 1, "maxLength": 256 },
           "Bytes": { "type": "integer", "minimum": 0 },
-          "Offset": { "type": "integer", "minimum": 0, "description": "Where the file's bytes begin in an output.tar, so a byte range reads it alone (spec#389); none in an output.tar.gz." }
+          "Offset": { "type": "integer", "minimum": 0, "description": "Where the file's bytes begin in an output.tar, so a byte range reads it alone (spec#389): required on every file when Archive is output.tar, refused otherwise." }
         },
         "required": ["Path", "Bytes"],
         "additionalProperties": false
@@ -27,6 +27,9 @@
     "Archive": { "type": "string", "enum": ["output.tar", "output.tar.gz"], "description": "The archive's name under the order (spec#389): output.tar, plain, whose files say where each begins, or output.tar.gz. Named, the facts are OutputsStoredV2 and OutputListedV2 with it and each file's Offset; unnamed, OutputsStoredV1 and OutputListedV1, an output.tar.gz." }
   },
   "required": ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds"],
+  "if": { "properties": { "Archive": { "const": "output.tar" } }, "required": ["Archive"] },
+  "then": { "properties": { "Files": { "items": { "required": ["Path", "Bytes", "Offset"] } } } },
+  "else": { "properties": { "Files": { "items": { "properties": { "Offset": false } } } } },
   "additionalProperties": false,
   "x-source": "market",
   "x-scope": "platform"
