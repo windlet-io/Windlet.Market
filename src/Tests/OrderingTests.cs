@@ -915,6 +915,50 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_outputs_own_keep_is_set_at_the_order_changed_and_given_back_and_ends_with_its_output()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["KeepDays"] = 7, ["DiskBytes"] = 1024L });
+        Assert.That(_market.OrderEvents.OfType<OutputKeepSetV1>().Select(e => (e.Days, e.Until)), Is.EqualTo(new[] { ((int?)7, (DateTime?)null) }));
+        Started();
+        Ended();
+        _market.Send("set-job-output-keep", new Dictionary<string, dynamic?> { ["Days"] = null, ["Until"] = "2027-03-01T12:00:00Z" });
+        _market.Send("set-job-output-keep", new Dictionary<string, dynamic?> { ["Days"] = null, ["Until"] = "2027-03-01T12:00:00Z" });
+        _market.Send("set-job-output-keep", new Dictionary<string, dynamic?> { ["Days"] = 3, ["Until"] = "2027-03-01T12:00:00Z" });
+        _market.Send("set-job-output-keep", new Dictionary<string, dynamic?> { ["TenantId"] = "acct-eve" });
+        _market.Send("store-job-output");
+        _market.Send("set-job-output-keep", new Dictionary<string, dynamic?> { ["Days"] = null });
+        Assert.That(_market.OrderEvents.OfType<OutputKeepSetV1>().Select(e => (e.Days, e.Until)),
+            Is.EqualTo(new[] { (7, null), ((int?)null, (DateTime?)new DateTime(2027, 3, 1, 12, 0, 0, DateTimeKind.Utc)), (null, null) }));
+        _market.Send("forget-job-output");
+        _market.Send("set-job-output-keep");
+        Assert.That(_market.OrderEvents.OfType<OutputKeepSetV1>().ToList(), Has.Count.EqualTo(3), "a forgotten output keeps nothing");
+    }
+
+    [Test]
+    public void An_order_with_no_disk_keeps_no_output()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["KeepDays"] = 7, ["DiskBytes"] = null });
+        _market.Send("set-job-output-keep");
+        Assert.That(_market.OrderEvents.OfType<OutputKeepSetV1>(), Is.Empty);
+    }
+
+    [Test]
+    public void A_stored_output_expires_once_with_its_reason_and_reads_forgotten()
+    {
+        Started();
+        Ended();
+        _market.Send("expire-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputExpiredV1>(), Is.Empty, "pending");
+        _market.Send("store-job-output");
+        _market.Send("expire-job-output", new Dictionary<string, dynamic?> { ["TenantId"] = "acct-eve" });
+        _market.Send("expire-job-output");
+        _market.Send("expire-job-output");
+        _market.Send("forget-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputExpiredV1>().Single().Reason, Does.StartWith("it expired after 30 days"));
+        Assert.That(_market.OrderEvents.OfType<OutputForgottenV1>(), Is.Empty, "it is forgotten already");
+    }
+
+    [Test]
     public void The_nodes_own_truncation_flag_is_kept_as_the_listings()
     {
         Started();

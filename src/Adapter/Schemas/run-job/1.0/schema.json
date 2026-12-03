@@ -38,6 +38,7 @@
     "Port": { "type": ["integer", "null"], "minimum": 1024, "maximum": 65535, "description": "The one port the job answers on, reached through the platform's gateway; null when it answers on none. It needs a disk and an Endpoint." },
     "Endpoint": { "type": ["string", "null"], "minLength": 1, "maxLength": 256, "description": "The address the gateway answers the order at, written by the edge when the order asks for a port." },
     "Land": { "type": ["boolean", "null"], "description": "Whether what the job moves into /land reaches the account's storage as it runs (spec#218). It needs a disk." },
+    "KeepDays": { "type": ["integer", "null"], "minimum": 0, "maximum": 3650, "description": "How long the order's output and what it lands are kept, its own value over the account's (spec#390): days counted from when each is stored, 0 until deleted. Recorded as OutputKeepSetV1 after the order, for an order with a disk." },
     "Inputs": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 100, "description": "The inputs as the renter named them: keys, prefixes ending in / and orders/<order>/, at most 100." },
     "ResolvedInputs": {
       "type": "array",

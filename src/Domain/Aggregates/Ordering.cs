@@ -129,6 +129,10 @@ public class Ordering : AggregateBase
     private IList<AcceptedOffer>? _accepted;
     private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
     private string? _output;
+    private (int? Days, DateTime? Until) _keep;
+    /// <summary>The most days an output's own value keeps it, counted from when it is stored, as storage.keep_days allows.</summary>
+    public const int KeepDaysMost = 3650;
+    private const int ExpiredReasonMaxLength = 300;
     private readonly HashSet<string> _factIds = new(StringComparer.Ordinal);
     private bool Exists => _id.Length > 0;
     private bool IsLive => Exists && _phase != Ended;
@@ -156,6 +160,8 @@ public class Ordering : AggregateBase
         RegisterTransition<OutputListedV2>(_ => { });
         RegisterTransition<OutputFailedV1>(_ => _output = OutputFailed);
         RegisterTransition<OutputForgottenV1>(_ => _output = OutputForgotten);
+        RegisterTransition<OutputKeepSetV1>(evt => _keep = (evt.Days, evt.Until));
+        RegisterTransition<OutputExpiredV1>(_ => _output = OutputForgotten);
         RegisterTransition<JobStoppingV1>(Apply);
         RegisterTransition<NodeFactReportedV1>(Apply);
         RegisterTransition<JobListeningV1>(Apply);
@@ -380,6 +386,8 @@ public class Ordering : AggregateBase
             cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, cmd.Land == true, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
         if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
             RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        if (cmd.DiskBytes is not null && cmd.KeepDays is { } days && days is >= 0 and <= KeepDaysMost)
+            RaiseEvent(new OutputKeepSetV1(days, null, now, cmd.Metadata));
     }
 
     /// <summary>One file of an order that asked to land its results is stored. Whatever the order's phase, since a file may finish uploading as it ends; the same name twice adds nothing.</summary>
@@ -586,6 +594,32 @@ public class Ordering : AggregateBase
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (_output != OutputStored || !Ours(cmd.TenantId)) return;
         RaiseEvent(new OutputForgottenV1(CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
+    }
+
+    /// <summary>
+    /// The order's own value of how long its output, and what it lands, is kept (spec#390): Days or Until, never both; neither gives it back to
+    /// the account's. Only an order taken with a disk, whose output has not failed or been forgotten; the same value again records nothing.
+    /// </summary>
+    public void SetOutputKeep(SetJobOutputKeep cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!Exists || !Ours(cmd.TenantId) || _diskBytes is null || _output is OutputFailed or OutputForgotten) return;
+        if (cmd.Days is not null && cmd.Until is not null || cmd.Days is < 0 or > KeepDaysMost) return;
+        var until = cmd.Until?.ToUniversalTime();
+        if (_keep == (cmd.Days, until)) return;
+        RaiseEvent(new OutputKeepSetV1(cmd.Days, until, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
+    }
+
+    /// <summary>The platform deleted the stored output because it was kept as long as it was to be: forgotten, once, with the reason.</summary>
+    public void ExpireOutput(ExpireJobOutput cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (_output != OutputStored || !Ours(cmd.TenantId)) return;
+        var reason = InputText.Sanitise(cmd.Reason, ExpiredReasonMaxLength);
+        if (reason is null) return;
+        RaiseEvent(new OutputExpiredV1(reason, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
     }
 
     /// <summary>A node that lives on past its job's failure says it still stores what the job left; one that is stopping, restarted or on an earlier build says nothing and stores nothing.</summary>

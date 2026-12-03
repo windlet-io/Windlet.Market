@@ -1,0 +1,13 @@
+{
+  "id": "d4000000-0000-4000-8000-000000000004",
+  "time": "2026-10-24T10:02:00.000Z",
+  "type": "SetJobOutputKeep",
+  "source": "market",
+  "dataSchema": "set-job-output-keep/1.0",
+  "dataContentType": "application/json",
+  "data": {
+    "CorrelationId": "5b0c6a7e-1d2f-4e3a-9b8c-7d6e5f4a3b2c",
+    "TenantId": "acct-ada",
+    "Days": 30
+  }
+}

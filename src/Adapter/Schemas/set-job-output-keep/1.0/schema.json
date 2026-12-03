@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetJobOutputKeep",
+  "description": "Records how long an order's output, and what it lands, is kept: its own value over the account's and the platform's storage.keep_days (spec#390), sent with the platform's credential by the edge for the account's set-expiry. Days counted from when it is stored (0 keeps it until it is deleted), or Until a moment, never both; neither gives it back to the account's value. An order taken with no disk, whose output failed or is forgotten, or the value it holds already: nothing. Produces: OutputKeepSetV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account." },
+    "Days": { "type": ["integer", "null"], "minimum": 0, "maximum": 3650, "description": "Days kept, counted from when it is stored; 0 keeps it until it is deleted." },
+    "Until": { "type": ["string", "null"], "format": "date-time", "description": "The moment it is deleted." }
+  },
+  "required": ["CorrelationId", "TenantId"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "platform"
+}

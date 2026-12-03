@@ -38,6 +38,7 @@ public class RunJob : Command
     public string? Endpoint { get; set; }
     /// <summary>Whether what the job moves into /land reaches the account's storage as it runs (spec#218).</summary>
     public bool? Land { get; set; }
+    public int? KeepDays { get; set; }
     public List<string>? Inputs { get; set; }
     public List<InputObject>? ResolvedInputs { get; set; }
     /// <summary>What the edge still writes; an order is billed at its accepted offers' prices (<see cref="Accepted"/>), never at this.</summary>

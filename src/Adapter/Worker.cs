@@ -79,6 +79,8 @@ public class Worker
             LandJobResult land => OnOrder(land.CorrelationId, nameof(LandJobResult), o => o.LandResult(land, _options.UtcNow())),
             FailJobOutput failOutput => OnOrder(failOutput.CorrelationId, nameof(FailJobOutput), o => o.FailOutput(failOutput, _options.UtcNow())),
             ForgetJobOutput forget => OnOrder(forget.CorrelationId, nameof(ForgetJobOutput), o => o.ForgetOutput(forget, _options.UtcNow())),
+            SetJobOutputKeep keep => OnOrder(keep.CorrelationId, nameof(SetJobOutputKeep), o => o.SetOutputKeep(keep, _options.UtcNow())),
+            ExpireJobOutput expire => OnOrder(expire.CorrelationId, nameof(ExpireJobOutput), o => o.ExpireOutput(expire, _options.UtcNow())),
             RegisterNode registerNode => Handle(registerNode),
             RevokeNodeKey revokeNodeKey => Handle(revokeNodeKey),
             MarkNodeUp markUp => OnNode(markUp.Metadata["$correlationId"], nameof(MarkNodeUp), n => n.MarkUp(markUp, _options.UtcNow())),
