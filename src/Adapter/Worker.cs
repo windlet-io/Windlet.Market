@@ -80,6 +80,7 @@ public class Worker
             FailJobOutput failOutput => OnOrder(failOutput.CorrelationId, nameof(FailJobOutput), o => o.FailOutput(failOutput, _options.UtcNow())),
             ForgetJobOutput forget => OnOrder(forget.CorrelationId, nameof(ForgetJobOutput), o => o.ForgetOutput(forget, _options.UtcNow())),
             SetJobOutputKeep keep => OnOrder(keep.CorrelationId, nameof(SetJobOutputKeep), o => o.SetOutputKeep(keep, _options.UtcNow())),
+            SetJobOutputName name => OnOrder(name.CorrelationId, nameof(SetJobOutputName), o => o.NameOutputFile(name, _options.UtcNow())),
             ExpireJobOutput expire => OnOrder(expire.CorrelationId, nameof(ExpireJobOutput), o => o.ExpireOutput(expire, _options.UtcNow())),
             RegisterNode registerNode => Handle(registerNode),
             RevokeNodeKey revokeNodeKey => Handle(revokeNodeKey),

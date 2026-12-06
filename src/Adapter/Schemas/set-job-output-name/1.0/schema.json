@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetJobOutputName",
+  "description": "Records the name a person gives one file of an order's stored output, a trained model's for one (spec#394), sent with the platform's credential by the edge. The file is its Path exactly as the order's output lists it; a null or blank Name gives it back its made name. An order whose output is not stored, a path that is not relative, a name longer than 80 characters, a new file past the order's 1000 named, or the name it holds already: nothing. Produces: OutputFileNamedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account." },
+    "Path": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "The file's path exactly as the order's output lists it, such as 20261126-161634/checkpoint.pt." },
+    "Name": { "type": ["string", "null"], "maxLength": 80, "description": "The name a person gives the file; null gives it back its made name." }
+  },
+  "required": ["CorrelationId", "TenantId", "Path"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "platform"
+}

@@ -130,6 +130,10 @@ public class Ordering : AggregateBase
     private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
     private string? _output;
     private (int? Days, DateTime? Until) _keep;
+    /// <summary>The names people gave files of the stored output (spec#394), by path; a file not here has its made name.</summary>
+    private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
+    public const int OutputNameMaxLength = 80;
+    public const int OutputPathMaxLength = 1024;
     /// <summary>The most days an output's own value keeps it, counted from when it is stored, as storage.keep_days allows.</summary>
     public const int KeepDaysMost = 3650;
     private const int ExpiredReasonMaxLength = 300;
@@ -161,6 +165,7 @@ public class Ordering : AggregateBase
         RegisterTransition<OutputFailedV1>(_ => _output = OutputFailed);
         RegisterTransition<OutputForgottenV1>(_ => _output = OutputForgotten);
         RegisterTransition<OutputKeepSetV1>(evt => _keep = (evt.Days, evt.Until));
+        RegisterTransition<OutputFileNamedV1>(Apply);
         RegisterTransition<OutputExpiredV1>(_ => _output = OutputForgotten);
         RegisterTransition<JobStoppingV1>(Apply);
         RegisterTransition<NodeFactReportedV1>(Apply);
@@ -610,6 +615,35 @@ public class Ordering : AggregateBase
         if (_keep == (cmd.Days, until)) return;
         RaiseEvent(new OutputKeepSetV1(cmd.Days, until, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
     }
+
+    /// <summary>
+    /// The name a person gives one file of the stored output (spec#394), by its path as the output lists it: only a relative path, the
+    /// name bounded as <see cref="InputText"/> bounds it; a blank one gives the file back its made name. A name that cannot be kept, a new
+    /// file past <see cref="MaxFiles"/> named, or the name it holds already records nothing.
+    /// </summary>
+    public void NameOutputFile(SetJobOutputName cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!Exists || !Ours(cmd.TenantId) || _output != OutputStored || !IsRelativePath(cmd.Path)) return;
+        var name = InputText.Sanitise(cmd.Name, OutputNameMaxLength);
+        if (name is null && !IsBlank(cmd.Name)) return;
+        if (_names.TryGetValue(cmd.Path, out var held) ? held == name : name is null) return;
+        if (held is null && _names.Count >= MaxFiles) return;
+        RaiseEvent(new OutputFileNamedV1(cmd.Path, name, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
+    }
+
+    private void Apply(OutputFileNamedV1 evt)
+    {
+        if (evt.Name is null) _names.Remove(evt.Path);
+        else _names[evt.Path] = evt.Name;
+    }
+
+    private static bool IsRelativePath(string? path) =>
+        !string.IsNullOrEmpty(path) && path.Length <= OutputPathMaxLength && !path.Contains('\\') && !path.Any(char.IsControl)
+        && path.Split('/').All(segment => segment is not ("" or "." or ".."));
+
+    private static bool IsBlank(string? text) => text is null || text.All(c => char.IsWhiteSpace(c) || char.IsControl(c) || c == (char)0xFEFF);
 
     /// <summary>The platform deleted the stored output because it was kept as long as it was to be: forgotten, once, with the reason.</summary>
     public void ExpireOutput(ExpireJobOutput cmd, DateTime utcNow)

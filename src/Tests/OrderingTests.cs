@@ -942,6 +942,95 @@ public class OrderingTests
         Assert.That(_market.OrderEvents.OfType<OutputKeepSetV1>(), Is.Empty);
     }
 
+    private void Stored()
+    {
+        Started();
+        Ended();
+        _market.Send("store-job-output");
+    }
+
+    private IEnumerable<(string Path, string? Name)> Named() => _market.OrderEvents.OfType<OutputFileNamedV1>().Select(e => (e.Path, e.Name));
+
+    [Test]
+    public void A_stored_outputs_file_is_named_once_on_the_orders_stream_with_who_named_it()
+    {
+        Stored();
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["SenderId"] = "user-ada", ["SenderKind"] = "person" });
+        _market.Send("set-job-output-name");
+        var named = _market.OrderEvents.OfType<OutputFileNamedV1>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((named.Path, named.Name), Is.EqualTo(("checkpoint.pt", (string?)"first good run")));
+            Assert.That(named.NamedAt, Is.EqualTo(_market.Now));
+            Assert.That(named.Metadata["tenant-id"], Is.EqualTo(MarketHarness.Orderer));
+            Assert.That(named.Metadata["sender-id"], Is.EqualTo("user-ada"));
+        });
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Path"] = "20261126-161634/checkpoint.pt", ["Name"] = "  best so far  " });
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Name"] = "second look" });
+        Assert.That(Named(), Is.EqualTo(new[] { ("checkpoint.pt", (string?)"first good run"), ("20261126-161634/checkpoint.pt", "best so far"), ("checkpoint.pt", "second look") }));
+    }
+
+    [Test]
+    public void A_cleared_name_gives_the_file_back_its_made_name_and_a_second_clear_records_nothing()
+    {
+        Stored();
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Name"] = null });
+        _market.Send("set-job-output-name");
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Name"] = null });
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Name"] = "   " });
+        _market.Send("set-job-output-name");
+        Assert.That(Named(), Is.EqualTo(new[] { ("checkpoint.pt", (string?)"first good run"), ("checkpoint.pt", null), ("checkpoint.pt", "first good run") }),
+            "clearing an unnamed file records nothing, and once cleared it is named again");
+    }
+
+    [Test]
+    public void Only_a_stored_output_of_the_accounts_own_order_is_named()
+    {
+        _market.Send("set-job-output-name");
+        Started();
+        Ended();
+        _market.Send("set-job-output-name");
+        Assert.That(Named(), Is.Empty, "no order, then an output pending");
+        _market.Send("store-job-output");
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["TenantId"] = "acct-eve" });
+        Assert.That(Named(), Is.Empty, "another account's order");
+        _market.Send("forget-job-output");
+        _market.Send("set-job-output-name");
+        Assert.That(Named(), Is.Empty, "a forgotten output");
+    }
+
+    [Test]
+    public void A_path_that_is_not_relative_names_nothing()
+    {
+        Stored();
+        foreach (var path in new[] { "/etc/passwd", "../checkpoint.pt", "runs/../../checkpoint.pt", "./checkpoint.pt", "runs//checkpoint.pt", "runs/", @"runs\checkpoint.pt", "check\u0001point.pt" })
+            _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Path"] = path });
+        Assert.That(Named(), Is.Empty);
+    }
+
+    [Test]
+    public void A_name_longer_than_80_once_normalised_records_nothing_and_never_clears()
+    {
+        Stored();
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Name"] = new string('a', 80) });
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Name"] = string.Concat(Enumerable.Repeat("\U0001F600", 80)) });
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Name"] = " \u0007tidy\u0007 " });
+        Assert.That(Named(), Is.EqualTo(new[] { ("checkpoint.pt", (string?)new string('a', 80)), ("checkpoint.pt", "tidy") }),
+            "80 characters the schema allows that are 160 once bounded as InputText bounds them keep the name held");
+    }
+
+    [Test]
+    public void A_new_file_past_the_bound_of_named_files_records_nothing()
+    {
+        Stored();
+        for (var i = 0; i <= Domain.Aggregates.Ordering.MaxFiles; i++)
+            _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Path"] = $"f{i}.pt" });
+        _market.Send("set-job-output-name", new Dictionary<string, dynamic?> { ["Path"] = "f0.pt", ["Name"] = "renamed" });
+        var named = Named().ToList();
+        Assert.That(named, Has.Count.EqualTo(Domain.Aggregates.Ordering.MaxFiles + 1));
+        Assert.That(named[^1], Is.EqualTo(("f0.pt", (string?)"renamed")), "a file named already is named again");
+    }
+
     [Test]
     public void A_stored_output_expires_once_with_its_reason_and_reads_forgotten()
     {
