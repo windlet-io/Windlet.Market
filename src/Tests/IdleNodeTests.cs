@@ -4,7 +4,7 @@ using Tests.Fakes;
 namespace Tests;
 
 /// <summary>
-/// A node's idle stretches (spec#333) through the Worker with the in-memory repository: told once by the market's process
+/// A node's idle stretches (Windlet.Ui#204) through the Worker with the in-memory repository: told once by the market's process
 /// manager for an open, up node with nothing to run, ended when an order is placed on it, and ended with no event when the
 /// node is closed, retired or lost. Assertions read the EVENTS the repository stored.
 /// </summary>

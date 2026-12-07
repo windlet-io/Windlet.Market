@@ -105,7 +105,7 @@ public class Ordering : AggregateBase
 
     private string _tenantId = string.Empty;
 
-    /// <summary>Placed on a node of its own account's: it costs nothing however it was ordered (spec#293).</summary>
+    /// <summary>Placed on a node of its own account's: it costs nothing however it was ordered (Windlet.Ui#173).</summary>
     private bool _onOwnNode;
     private string _phase = string.Empty;
     private string? _nodeId;
@@ -125,12 +125,12 @@ public class Ordering : AggregateBase
     private string _currency = string.Empty;
     private bool _imageTooLarge;
     private int _attempt = 1;
-    /// <summary>The offers an order by an offer or a filter accepts (spec#252), each at its queued price; null for an order by size.</summary>
+    /// <summary>The offers an order by an offer or a filter accepts (Windlet.Ui#141), each at its queued price; null for an order by size.</summary>
     private IList<AcceptedOffer>? _accepted;
     private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
     private string? _output;
     private (int? Days, DateTime? Until) _keep;
-    /// <summary>The names people gave files of the stored output (spec#394), by path; a file not here has its made name.</summary>
+    /// <summary>The names people gave files of the stored output (Windlet.Ui#252), by path; a file not here has its made name.</summary>
     private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
     public const int OutputNameMaxLength = 80;
     public const int OutputPathMaxLength = 1024;
@@ -266,7 +266,7 @@ public class Ordering : AggregateBase
         _lands = evt.Land;
     }
 
-    /// <summary>An order by an offer or a filter is billed at its highest accepted price until its placement sets one (spec#253), the price of the offer its card sells as.</summary>
+    /// <summary>An order by an offer or a filter is billed at its highest accepted price until its placement sets one (Windlet.Ui#142), the price of the offer its card sells as.</summary>
     private void Apply(JobQueuedV9 evt)
     {
         _id = evt.Metadata["$correlationId"];
@@ -338,7 +338,7 @@ public class Ordering : AggregateBase
         if (evt.FactId is { } factId) _factIds.Add(factId);
         _nodeId = null;
         _onOwnNode = false;
-        // Off its card, an order by an offer or a filter is priced at the highest offer it accepts again until it is placed (spec#253).
+        // Off its card, an order by an offer or a filter is priced at the highest offer it accepts again until it is placed (Windlet.Ui#142).
         if (_accepted is { Count: > 0 } accepted) _pricePerSecond = accepted.Max(a => a.PricePerSecond);
         _phase = Queued;
         _attempt = evt.Attempt;
@@ -368,8 +368,8 @@ public class Ordering : AggregateBase
         if (Exists) return;
         if (!Guid.TryParse(cmd.CorrelationId, out var id) || id == Guid.Empty) return;
         if (string.IsNullOrWhiteSpace(cmd.TenantId)) return;
-        // An order names what it accepts (spec#252, its account's own card since spec#291): the offer it asked for and each offer with its
-        // device names. An order by size, and a node's floors (spec#287), are retired (spec#373); their events stay readable.
+        // An order names what it accepts (Windlet.Ui#141, its account's own card since Windlet.Ui#171): the offer it asked for and each offer with its
+        // device names. An order by size, and a node's floors (Windlet.Ui#167), are retired (Windlet.Ui#234); their events stay readable.
         if (!NodeIds.NameShape.IsMatch(cmd.Asked ?? string.Empty)) return;
         if (cmd.Accepted is not { Count: > 0 } accepted || accepted.Any(a => a is null || !NodeIds.NameShape.IsMatch(a.Offer ?? string.Empty) || a.PricePerSecond < 0
                 || string.IsNullOrWhiteSpace(a.Model) || a.DeviceNames is not { Count: > 0 } names || names.Any(string.IsNullOrWhiteSpace))
@@ -383,7 +383,7 @@ public class Ordering : AggregateBase
         if (cmd.Port is { } asked && (asked is < LowestPort or > HighestPort || cmd.DiskBytes is null || string.IsNullOrWhiteSpace(cmd.Endpoint) || cmd.Endpoint.Length > EndpointMaxLength)) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
-        // Who placed it: the command's sender, which the Worker lifted into its metadata (spec#149); the order keeps it as it did.
+        // Who placed it: the command's sender, which the Worker lifted into its metadata (Windlet.Ui#48); the order keeps it as it did.
         var senderId = cmd.Metadata.TryGetValue("sender-id", out var sid) ? sid : null;
         var senderKind = cmd.Metadata.TryGetValue("sender-kind", out var skind) ? skind : null;
         RaiseEvent(new JobQueuedV9(cmd.TenantId, cmd.Asked!, [.. accepted.Select(a => new AcceptedOffer(a.Offer, a.PricePerSecond, a.Model.Trim(), [.. a.DeviceNames!.Select(n => n.Trim())]))], image, cmd.Args ?? [],
@@ -406,8 +406,8 @@ public class Ordering : AggregateBase
 
     /// <summary>
     /// The process manager places the order on a node's device. Only a live order of this account not placed yet, on a node whose
-    /// id is the one its account and name make, as one of the offers it accepts, at that offer's queued price (spec#253); an order by size,
-    /// taken before spec#373, accepts none and is never placed.
+    /// id is the one its account and name make, as one of the offers it accepts, at that offer's queued price (Windlet.Ui#142); an order by size,
+    /// taken before Windlet.Ui#234, accepts none and is never placed.
     /// </summary>
     public void Place(PlaceJob cmd, DateTime utcNow)
     {
@@ -418,7 +418,7 @@ public class Ordering : AggregateBase
         if (!string.Equals(cmd.NodeId, NodeIds.Of(cmd.NodeTenantId, cmd.Node!), StringComparison.Ordinal)) return;
         if (_tried.Contains(cmd.NodeId)) return;
         var placedAt = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
-        // An order by size (taken before spec#373) accepts no offer and is placed no more.
+        // An order by size (taken before Windlet.Ui#234) accepts no offer and is placed no more.
         if (_accepted?.FirstOrDefault(a => string.Equals(a.Offer, cmd.Offer, StringComparison.Ordinal)) is not { } sold) return;
         RaiseEvent(new JobPlacedV3(cmd.NodeId, cmd.Node!, cmd.NodeTenantId, cmd.Device, _diskBytes, sold.Offer, sold.Model, sold.PricePerSecond, placedAt, Metadata(cmd.Metadata)));
     }
@@ -537,7 +537,7 @@ public class Ordering : AggregateBase
 
     /// <summary>
     /// What a node's terminal fact says ended the order: the job's own end, its client's stop, or the node's own reason after the
-    /// start (a stop nobody asked for, or a failure the node names as its own), which bills nothing (behavioralstate/spec#201, decision 14).
+    /// start (a stop nobody asked for, or a failure the node names as its own), which bills nothing (Windlet.Ui#94, decision 14).
     /// </summary>
     private string CauseOf(string factType, string fact) => factType switch
     {
@@ -548,8 +548,8 @@ public class Ordering : AggregateBase
     };
 
     /// <summary>
-    /// The order's end, metered in the same append (behavioralstate/spec#201, decision 16): whole seconds from its start to its end,
-    /// billed at its receipt's price unless its node ended it or it ran on a node of its own account's (spec#293: then at no price, its
+    /// The order's end, metered in the same append (Windlet.Ui#94, decision 16): whole seconds from its start to its end,
+    /// billed at its receipt's price unless its node ended it or it ran on a node of its own account's (Windlet.Ui#173: then at no price, its
     /// seconds still metered), and only up to <paramref name="billedUntil"/> when one is given (a
     /// stop its node never confirmed, decision 19), the amount rounded once to whole millionths. Raised only by an end, and an order
     /// ends once, so it is metered once.
@@ -602,7 +602,7 @@ public class Ordering : AggregateBase
     }
 
     /// <summary>
-    /// The order's own value of how long its output, and what it lands, is kept (spec#390): Days or Until, never both; neither gives it back to
+    /// The order's own value of how long its output, and what it lands, is kept (Windlet.Ui#248): Days or Until, never both; neither gives it back to
     /// the account's. Only an order taken with a disk, whose output has not failed or been forgotten; the same value again records nothing.
     /// </summary>
     public void SetOutputKeep(SetJobOutputKeep cmd, DateTime utcNow)
@@ -617,7 +617,7 @@ public class Ordering : AggregateBase
     }
 
     /// <summary>
-    /// The name a person gives one file of the stored output (spec#394), by its path as the output lists it: only a relative path, the
+    /// The name a person gives one file of the stored output (Windlet.Ui#252), by its path as the output lists it: only a relative path, the
     /// name bounded as <see cref="InputText"/> bounds it; a blank one gives the file back its made name. A name that cannot be kept, a new
     /// file past <see cref="MaxFiles"/> named, or the name it holds already records nothing.
     /// </summary>
@@ -688,7 +688,7 @@ public class Ordering : AggregateBase
 
     /// <summary>
     /// The metadata of a fact the market decides on the process manager's command: the order's stream and its account, never the
-    /// command's own, and the command's sender (spec#149) with the key an agent sent it with (spec#311), so the fact still says who caused it.
+    /// command's own, and the command's sender (Windlet.Ui#48) with the key an agent sent it with (Windlet.Ui#184), so the fact still says who caused it.
     /// </summary>
     private Dictionary<string, string> Metadata(IDictionary<string, string> command)
     {

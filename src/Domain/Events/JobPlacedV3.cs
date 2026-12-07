@@ -1,7 +1,7 @@
 namespace Domain.Events;
 
 /// <summary>
-/// An order by an offer or a filter placed on a card of a model it accepts (behavioralstate/spec#253): the node and the device as V2 records
+/// An order by an offer or a filter placed on a card of a model it accepts (Windlet.Ui#142): the node and the device as V2 records
 /// them, the offer the card sells as, its model's display name and the price per second that offer had when the order was queued, its disk
 /// included, which the order is billed at from here. A requeued order's next placement records its own. An order by size stays on V1 and V2.
 /// </summary>

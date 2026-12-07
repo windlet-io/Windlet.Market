@@ -768,7 +768,7 @@ public class OrderingTests
     {
         Assert.Multiple(() =>
         {
-            Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["Size"] = "gpu-24g" }), Throws.ArgumentException, "spec#373");
+            Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["Size"] = "gpu-24g" }), Throws.ArgumentException, "Windlet.Ui#234");
             Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["DownloadFloorBytesPerSecond"] = 15_000_000L }), Throws.ArgumentException);
             Assert.That(() => _market.Send("run-job", new Dictionary<string, dynamic?> { ["Asked"] = null }), Throws.ArgumentException, "an order names what it accepts");
         });

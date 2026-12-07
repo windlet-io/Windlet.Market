@@ -1,9 +1,9 @@
 namespace Domain.Events;
 
 /// <summary>
-/// An order taken with a network (spec#211): what it asked for, and the sites the platform lets a job reach as the edge read them
+/// An order taken with a network (Windlet.Ui#104): what it asked for, and the sites the platform lets a job reach as the edge read them
 /// when the order was taken, so what the job reaches is fixed. It always has a disk, for what it downloads. Its image's size is
-/// null for an image elsewhere. V5 is held for spec#201.
+/// null for an image elsewhere. V5 is held for Windlet.Ui#94.
 /// </summary>
 public class JobQueuedV6 : Evento.Event
 {

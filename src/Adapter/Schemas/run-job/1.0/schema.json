@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RunJob",
-  "description": "Takes an order by what it accepts (Asked, with the offers it accepts at their prices; its account's own card since spec#291): the container image to run, its arguments, and its floors, which the edge wrote after validating it (the market keeps no menu of its own). The market's process manager places it on a free device of a node that is up, holds a key, meets the floors and reports a device name one of its offers names; with none, the order waits for its DeadlineSeconds (or the market's queue bound) and then fails with its reason. A node that does not give the job HostMemoryBytes of host memory is never chosen for it. An order by size and a node's floors are retired (spec#373). Produces: JobQueuedV9, with Asked, Accepted and every field it has, and, when the inputs expand to objects, InputsResolvedV1; then JobPlacedV3, naming the offer it is placed as and its price",
+  "description": "Takes an order by what it accepts (Asked, with the offers it accepts at their prices; its account's own card since Windlet.Ui#171): the container image to run, its arguments, and its floors, which the edge wrote after validating it (the market keeps no menu of its own). The market's process manager places it on a free device of a node that is up, holds a key, meets the floors and reports a device name one of its offers names; with none, the order waits for its DeadlineSeconds (or the market's queue bound) and then fails with its reason. A node that does not give the job HostMemoryBytes of host memory is never chosen for it. An order by size and a node's floors are retired (Windlet.Ui#234). Produces: JobQueuedV9, with Asked, Accepted and every field it has, and, when the inputs expand to objects, InputsResolvedV1; then JobPlacedV3, naming the offer it is placed as and its price",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, minted by the client: the correlation of every fact about it." },
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account: the route binds it." },
-    "Asked": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The offer's id the order asked for (spec#252): own, for its account's own card." },
+    "Asked": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The offer's id the order asked for (Windlet.Ui#141): own, for its account's own card." },
     "Accepted": {
       "type": "array",
       "minItems": 1,
@@ -17,7 +17,7 @@
           "Offer": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)" },
           "PricePerSecond": { "type": "number", "minimum": 0 },
           "Model": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "\\S", "description": "The offer's model's display name, as get-menu shows it." },
-          "DeviceNames": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" }, "description": "The device names the offer's cards are matched by when the order is queued (spec#253): it is placed only on a card that reports one of them." }
+          "DeviceNames": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" }, "description": "The device names the offer's cards are matched by when the order is queued (Windlet.Ui#142): it is placed only on a card that reports one of them." }
         },
         "required": ["Offer", "PricePerSecond", "Model", "DeviceNames"],
         "additionalProperties": false
@@ -37,8 +37,8 @@
     "Sites": { "type": ["array", "null"], "items": { "type": "string", "minLength": 1, "maxLength": 253 }, "maxItems": 64, "description": "The sites the platform lets a job reach, written by the edge from its jobs.allowed_sites setting when the order was taken." },
     "Port": { "type": ["integer", "null"], "minimum": 1024, "maximum": 65535, "description": "The one port the job answers on, reached through the platform's gateway; null when it answers on none. It needs a disk and an Endpoint." },
     "Endpoint": { "type": ["string", "null"], "minLength": 1, "maxLength": 256, "description": "The address the gateway answers the order at, written by the edge when the order asks for a port." },
-    "Land": { "type": ["boolean", "null"], "description": "Whether what the job moves into /land reaches the account's storage as it runs (spec#218). It needs a disk." },
-    "KeepDays": { "type": ["integer", "null"], "minimum": 0, "maximum": 3650, "description": "How long the order's output and what it lands are kept, its own value over the account's (spec#390): days counted from when each is stored, 0 until deleted. Recorded as OutputKeepSetV1 after the order, for an order with a disk." },
+    "Land": { "type": ["boolean", "null"], "description": "Whether what the job moves into /land reaches the account's storage as it runs (Windlet.Ui#108). It needs a disk." },
+    "KeepDays": { "type": ["integer", "null"], "minimum": 0, "maximum": 3650, "description": "How long the order's output and what it lands are kept, its own value over the account's (Windlet.Ui#248): days counted from when each is stored, 0 until deleted. Recorded as OutputKeepSetV1 after the order, for an order with a disk." },
     "Inputs": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 100, "description": "The inputs as the renter named them: keys, prefixes ending in / and orders/<order>/, at most 100." },
     "ResolvedInputs": {
       "type": "array",

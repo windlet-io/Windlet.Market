@@ -1,7 +1,7 @@
 namespace Domain.Events;
 
 /// <summary>
-/// An order taken that asked to land its results (spec#218): what its job moves into /land reaches the account's storage as it runs, on
+/// An order taken that asked to land its results (Windlet.Ui#108): what its job moves into /land reaches the account's storage as it runs, on
 /// a node that offers that, and what JobQueuedV7 records when it also asks for a port or a network. It always has a disk, where a file
 /// waits. An order that asks for nothing of the kind stays on the version it always was.
 /// </summary>

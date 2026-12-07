@@ -1,6 +1,6 @@
 namespace Domain.Events;
 
-/// <summary>The name a person gave one file of the order's stored output (spec#394), by its path as the output lists it; a null Name gives the file back its made name.</summary>
+/// <summary>The name a person gave one file of the order's stored output (Windlet.Ui#252), by its path as the output lists it; a null Name gives the file back its made name.</summary>
 public class OutputFileNamedV1 : Evento.Event
 {
     public OutputFileNamedV1(string path, string? name, DateTime namedAt, IDictionary<string, string> metadata)

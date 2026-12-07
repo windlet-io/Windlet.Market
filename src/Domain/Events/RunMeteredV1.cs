@@ -1,7 +1,7 @@
 namespace Domain.Events;
 
 /// <summary>
-/// An order's end, metered (behavioralstate/spec#201, decision 16), in the same append as the end: the whole seconds it ran from
+/// An order's end, metered (Windlet.Ui#94, decision 16), in the same append as the end: the whole seconds it ran from
 /// its start to its end on the platform's clock, the seconds billed, what ended it, its receipt's price and the amount billed in
 /// whole millionths of its currency, rounded once. A job its node lost or failed for the node's own reason after its start bills
 /// nothing (decision 14); an order that never started ran no seconds. The renter's bill and a host's earning read this one fact.

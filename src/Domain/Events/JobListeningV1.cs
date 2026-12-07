@@ -1,7 +1,7 @@
 namespace Domain.Events;
 
 /// <summary>
-/// The order's job first answered on its port, as the node running it told (spec#211): one fact, told once, recorded on the order's
+/// The order's job first answered on its port, as the node running it told (Windlet.Ui#104): one fact, told once, recorded on the order's
 /// stream. Whether it goes on answering, and how much it carries, is telemetry.
 /// </summary>
 public class JobListeningV1 : Evento.Event

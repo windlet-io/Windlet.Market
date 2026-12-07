@@ -11,7 +11,7 @@ public class PlaceJob : Command
     public string Node { get; set; } = string.Empty;
     public string NodeTenantId { get; set; } = string.Empty;
     public string Device { get; set; } = string.Empty;
-    /// <summary>The accepted offer the device's name matched (spec#253).</summary>
+    /// <summary>The accepted offer the device's name matched (Windlet.Ui#142).</summary>
     public string Offer { get; set; } = string.Empty;
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
 }

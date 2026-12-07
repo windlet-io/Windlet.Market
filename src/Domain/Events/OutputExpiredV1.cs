@@ -1,6 +1,6 @@
 namespace Domain.Events;
 
-/// <summary>The order's stored output was deleted by the platform because it was kept as long as it was to be (spec#390): it is forgotten, as by forget-job-output, and Reason says after how long and by whose value.</summary>
+/// <summary>The order's stored output was deleted by the platform because it was kept as long as it was to be (Windlet.Ui#248): it is forgotten, as by forget-job-output, and Reason says after how long and by whose value.</summary>
 public class OutputExpiredV1 : Evento.Event
 {
     public OutputExpiredV1(string reason, DateTime expiredAt, IDictionary<string, string> metadata)

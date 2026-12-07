@@ -1,7 +1,7 @@
 namespace Domain.Events;
 
 /// <summary>
-/// An order by size taken with the floors a node must meet to be given it (behavioralstate/spec#287): the room the node can pull an image
+/// An order by size taken with the floors a node must meet to be given it (Windlet.Ui#167): the room the node can pull an image
 /// into (<see cref="ImageRoomFloorBytes"/>) and the speed its link measured (<see cref="DownloadFloorBytesPerSecond"/>), as its size held
 /// them when it was taken, with every field the eighth version carries when the order has it. An order taken while its size has neither
 /// floor stays on the version it always was.

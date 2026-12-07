@@ -5,7 +5,7 @@ using Tests.Fakes;
 namespace Tests;
 
 /// <summary>
-/// Orders on the streams from before spec#373. Every version stays readable. An order queued by size is never placed now, but its stop
+/// Orders on the streams from before Windlet.Ui#234. Every version stays readable. An order queued by size is never placed now, but its stop
 /// still ends it. One that was already placed runs to its end, is metered at its own price and currency, and keeps its output if it
 /// asked for a disk. An order by an offer with node floors (JobQueuedV11) is still placed by its offer and runs, is metered and keeps its output as one queued now does.
 /// </summary>

@@ -1,7 +1,7 @@
 namespace Domain.Events;
 
 /// <summary>
-/// One file the order's job moved into /land is stored on the account's storage, its size read from the store (spec#218). Sha256 is the
+/// One file the order's job moved into /land is stored on the account's storage, its size read from the store (Windlet.Ui#108). Sha256 is the
 /// node's word, as an output's listing is. It stands whatever the order's end.
 /// </summary>
 public class ResultLandedV1 : Evento.Event

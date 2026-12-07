@@ -1,7 +1,7 @@
 namespace Domain.Events;
 
 /// <summary>
-/// An order by an offer or a filter taken with the floors a node must meet to be given it (behavioralstate/spec#287): the room the node can
+/// An order by an offer or a filter taken with the floors a node must meet to be given it (Windlet.Ui#167): the room the node can
 /// pull an image into and the speed its link measured, those of the size the offer's device memory makes it, with every field the ninth
 /// version carries. An order taken while that size has neither floor stays on the ninth.
 /// </summary>

@@ -3,17 +3,17 @@ using Evento;
 namespace Domain.Commands;
 
 /// <summary>
-/// An account orders a workload by what it accepts (behavioralstate/spec#252: <see cref="Asked"/> and the offers it accepts,
-/// <see cref="Accepted"/>; its own card since spec#291). The edge validated what it asked for and wrote its floors and its prices here after
+/// An account orders a workload by what it accepts (Windlet.Ui#141: <see cref="Asked"/> and the offers it accepts,
+/// <see cref="Accepted"/>; its own card since Windlet.Ui#171). The edge validated what it asked for and wrote its floors and its prices here after
 /// validation (MemoryBytes, ComputeApi, ComputeVersion, HostMemoryBytes, the accepted prices, Currency), with who sent it: the market places
-/// and bills by what the order carries, never by a menu of its own. An order by size and a node's floors are retired (spec#373).
+/// and bills by what the order carries, never by a menu of its own. An order by size and a node's floors are retired (Windlet.Ui#234).
 /// </summary>
 public class RunJob : Command
 {
     /// <summary>The order's id, minted by the client: the stream key and the correlation of every fact about it.</summary>
     public string CorrelationId { get; set; } = string.Empty;
     public string TenantId { get; set; } = string.Empty;
-    /// <summary>The offer's id the order asked for (spec#252).</summary>
+    /// <summary>The offer's id the order asked for (Windlet.Ui#141).</summary>
     public string? Asked { get; set; }
     /// <summary>The offers the order accepts, each at its price per second now, its disk included, written by the edge.</summary>
     public List<OfferPrice>? Accepted { get; set; }
@@ -36,7 +36,7 @@ public class RunJob : Command
     public int? Port { get; set; }
     /// <summary>The address the gateway answers the order at, written by the edge when it asks for a port; null without one.</summary>
     public string? Endpoint { get; set; }
-    /// <summary>Whether what the job moves into /land reaches the account's storage as it runs (spec#218).</summary>
+    /// <summary>Whether what the job moves into /land reaches the account's storage as it runs (Windlet.Ui#108).</summary>
     public bool? Land { get; set; }
     public int? KeepDays { get; set; }
     public List<string>? Inputs { get; set; }

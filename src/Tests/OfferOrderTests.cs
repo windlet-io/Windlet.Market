@@ -4,10 +4,10 @@ using Tests.Fakes;
 namespace Tests;
 
 /// <summary>
-/// An order by what it accepts (behavioralstate/spec#252; its account's own card since spec#291): JobQueuedV9 records what it asked for and
+/// An order by what it accepts (Windlet.Ui#141; its account's own card since Windlet.Ui#171): JobQueuedV9 records what it asked for and
 /// the offers it accepts, each at the price it had when the order was queued with its model and the device names its cards are matched by;
-/// it is billed at the highest accepted price until its placement (spec#253) names the offer its card sells as, as JobPlacedV3, which sets
-/// that offer's price. An order by size is retired (spec#373), and one taken before it is never placed.
+/// it is billed at the highest accepted price until its placement (Windlet.Ui#142) names the offer its card sells as, as JobPlacedV3, which sets
+/// that offer's price. An order by size is retired (Windlet.Ui#234), and one taken before it is never placed.
 /// </summary>
 public class OfferOrderTests
 {
@@ -182,7 +182,7 @@ public class OfferOrderTests
         OwnFact("JobFinished", "own-finished");
 
         var metered = _market.OrderEvents.OfType<RunMeteredV1>().Single();
-        Assert.That((metered.Seconds, metered.PricePerSecond, metered.AmountMillionths), Is.EqualTo((50L, 0m, 0L)), "spec#293: an own node prices an order by filter at nothing");
+        Assert.That((metered.Seconds, metered.PricePerSecond, metered.AmountMillionths), Is.EqualTo((50L, 0m, 0L)), "Windlet.Ui#173: an own node prices an order by filter at nothing");
     }
 
     [Test]

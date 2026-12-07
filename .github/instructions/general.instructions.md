@@ -15,11 +15,11 @@ repository's own that it holds every change to, and what its reviewer reads with
   what it alone knows after validation (an order's floors and the offers it accepts, a node key's hash); the
   Worker validates against this catalogue before it maps.
 - Who sent a command is its sender, declared by no schema and recorded in its events' metadata (an order's `JobQueued`
-  also keeps it as its own fields, as it did before spec#149): the edge writes `SenderId` and `SenderKind`
+  also keeps it as its own fields, as it did before Windlet.Ui#48): the edge writes `SenderId` and `SenderKind`
   (person, agent, node, admin, system) on every command from the credential, and the Worker lifts them off the payload
   before the schema reads it (`Adapter/Sender.cs`) into the command's metadata, so every event of that command carries
-  `sender-id` and `sender-kind` (behavioralstate/spec#149), and an agent's the key it was sent with, `sender-key` and
-  `sender-key-label` (the key's id and label, spec#311); a fact rebuilt for another stream's metadata copies them over.
+  `sender-id` and `sender-kind` (amarcode-studios/Windlet.Ui#48), and an agent's the key it was sent with, `sender-key` and
+  `sender-key-label` (the key's id and label, Windlet.Ui#184); a fact rebuilt for another stream's metadata copies them over.
   A sender the edge never writes (another kind, an id that is no text of 1 to 256 characters, one without the other) is
   refused by the field's name, as a schema refuses.
 - Every guard in an aggregate is a silent no-op: the edge refuses in words first, and what reaches the stream that

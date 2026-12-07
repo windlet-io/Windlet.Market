@@ -7,7 +7,7 @@ using Tests.Fakes;
 namespace Tests;
 
 /// <summary>
-/// Who sent a command (behavioralstate/spec#149): the edge's SenderId and SenderKind ride on the payload, which no schema
+/// Who sent a command (Windlet.Ui#48): the edge's SenderId and SenderKind ride on the payload, which no schema
 /// declares, and every event the command appends records them in its metadata as sender-id and sender-kind; an order keeps
 /// who placed it from there. A sender the edge never writes is refused by name and appends nothing.
 /// </summary>
@@ -100,7 +100,7 @@ public class SenderTests
         var facts = _market.OrderEvents.Where(e => e.Metadata.TryGetValue(Sender.KindKey, out var kind) && kind == "agent").ToList();
         Assert.That(facts.Select(e => e.GetType().Name), Does.Contain(nameof(JobQueuedV9)).And.Contain(nameof(JobStoppingV1)));
         Assert.That(facts.Select(e => (e.Metadata[Sender.KeyKey], e.Metadata[Sender.KeyLabelKey])), Is.All.EqualTo(("k-2", "ci runner")),
-            "which of the account's keys did it, by its id and its label, so it reads by its label once revoked (spec#311)");
+            "which of the account's keys did it, by its id and its label, so it reads by its label once revoked (Windlet.Ui#184)");
     }
 
     private static readonly object[] Unkeyed =

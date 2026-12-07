@@ -5,7 +5,7 @@ using Tests.Fakes;
 namespace Tests;
 
 /// <summary>
-/// An order's end is one metered fact, in the same append as the end (behavioralstate/spec#201, decision 16): the seconds it ran
+/// An order's end is one metered fact, in the same append as the end (Windlet.Ui#94, decision 16): the seconds it ran
 /// from its start to its end on the platform's clock, the seconds billed, what ended it, its receipt's price and the amount in
 /// whole millionths of its currency, rounded once. A job its node loses after its start bills nothing (decision 14).
 /// </summary>

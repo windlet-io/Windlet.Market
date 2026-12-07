@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ExpireJobOutput",
-  "description": "Records that the platform deleted an order's stored output because it was kept as long as it was to be (spec#390), sent with the platform's credential by the edge, for expiry-pm, once the archive is deleted. Only for an order whose output is stored, once; a repeat records nothing. The output reads forgotten, as after forget-job-output. Produces: OutputExpiredV1.",
+  "description": "Records that the platform deleted an order's stored output because it was kept as long as it was to be (Windlet.Ui#248), sent with the platform's credential by the edge, for expiry-pm, once the archive is deleted. Only for an order whose output is stored, once; a repeat records nothing. The output reads forgotten, as after forget-job-output. Produces: OutputExpiredV1.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id." },

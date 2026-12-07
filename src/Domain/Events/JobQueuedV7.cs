@@ -1,7 +1,7 @@
 namespace Domain.Events;
 
 /// <summary>
-/// An order taken with a port (spec#211): the one port its job answers on and the address the gateway answers it at, as the edge wrote
+/// An order taken with a port (Windlet.Ui#104): the one port its job answers on and the address the gateway answers it at, as the edge wrote
 /// it, and what JobQueuedV6 records when it also asks for a network. It always has a disk, for what it downloads and works on.
 /// </summary>
 public class JobQueuedV7 : Evento.Event

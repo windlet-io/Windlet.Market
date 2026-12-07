@@ -1,11 +1,11 @@
 namespace Domain.Events;
 
 /// <summary>
-/// An order taken by an offer or a filter (behavioralstate/spec#252): what it asked for (<see cref="Asked"/>, the offer's or the filter's id
+/// An order taken by an offer or a filter (Windlet.Ui#141): what it asked for (<see cref="Asked"/>, the offer's or the filter's id
 /// on the menu), the offers it accepts, each at its price per second as the order was queued with its disk included, and the floors of
 /// what it asked for, with every field the earlier versions carry when the order has it. It names no size: an order by size stays on
 /// the version it always was. A menu change after this never moves it: the prices are the ones fixed here. Until its placement sets a
-/// price (spec#253), it is billed at the highest accepted price, the one its account's cap holds.
+/// price (Windlet.Ui#142), it is billed at the highest accepted price, the one its account's cap holds.
 /// </summary>
 public class JobQueuedV9 : Evento.Event
 {

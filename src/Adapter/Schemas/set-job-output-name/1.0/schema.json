@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SetJobOutputName",
-  "description": "Records the name a person gives one file of an order's stored output, a trained model's for one (spec#394), sent with the platform's credential by the edge. The file is its Path exactly as the order's output lists it; a null or blank Name gives it back its made name. An order whose output is not stored, a path that is not relative, a name longer than 80 characters, a new file past the order's 1000 named, or the name it holds already: nothing. Produces: OutputFileNamedV1.",
+  "description": "Records the name a person gives one file of an order's stored output, a trained model's for one (Windlet.Ui#252), sent with the platform's credential by the edge. The file is its Path exactly as the order's output lists it; a null or blank Name gives it back its made name. An order whose output is not stored, a path that is not relative, a name longer than 80 characters, a new file past the order's 1000 named, or the name it holds already: nothing. Produces: OutputFileNamedV1.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id." },

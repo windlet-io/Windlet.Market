@@ -15,7 +15,7 @@
         "properties": {
           "Path": { "type": "string", "minLength": 1, "maxLength": 256 },
           "Bytes": { "type": "integer", "minimum": 0 },
-          "Offset": { "type": "integer", "minimum": 0, "description": "Where the file's bytes begin in an output.tar, so a byte range reads it alone (spec#389): required on every file when Archive is output.tar, refused otherwise." }
+          "Offset": { "type": "integer", "minimum": 0, "description": "Where the file's bytes begin in an output.tar, so a byte range reads it alone (Windlet.Ui#247): required on every file when Archive is output.tar, refused otherwise." }
         },
         "required": ["Path", "Bytes"],
         "additionalProperties": false
@@ -24,7 +24,7 @@
     },
     "FilesTruncated": { "type": "boolean", "description": "True when the node's listing was cut." },
     "Seconds": { "type": "integer", "minimum": 0, "description": "How long the pack and upload took, reported by the node." },
-    "Archive": { "type": "string", "enum": ["output.tar", "output.tar.gz"], "description": "The archive's name under the order (spec#389): output.tar, plain, whose files say where each begins, or output.tar.gz. Named, the facts are OutputsStoredV2 and OutputListedV2 with it and each file's Offset; unnamed, OutputsStoredV1 and OutputListedV1, an output.tar.gz." }
+    "Archive": { "type": "string", "enum": ["output.tar", "output.tar.gz"], "description": "The archive's name under the order (Windlet.Ui#247): output.tar, plain, whose files say where each begins, or output.tar.gz. Named, the facts are OutputsStoredV2 and OutputListedV2 with it and each file's Offset; unnamed, OutputsStoredV1 and OutputListedV1, an output.tar.gz." }
   },
   "required": ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds"],
   "if": { "properties": { "Archive": { "const": "output.tar" } }, "required": ["Archive"] },
