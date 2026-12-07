@@ -4,7 +4,7 @@ Windlet.Market is the orders and the nodes: a processing component that consumes
 events. It has no clock: placement, node liveness and deadlines are commands of the market's process manager (market-pm,
 Windlet.ProcessManagers), and the kinds of component are `Windlet.Api/ARCHITECTURE.md`. How a change gets from a requirement to production, for the
 Windlet repositories together, is the workspace's lifecycle,
-[`Windlet.Api/SDLC.md`](https://github.com/Amarcode-Studios/Windlet.Api/blob/main/SDLC.md); these are the rules of this
+[`Windlet.Api/SDLC.md`](https://git.dotquant.io/amarcode-studios/Windlet.Api/src/branch/main/SDLC.md); these are the rules of this
 repository's own that it holds every change to, and what its reviewer reads with it.
 
 ## Design rules
