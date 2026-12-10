@@ -81,6 +81,7 @@ public class Worker
             ForgetJobOutput forget => OnOrder(forget.CorrelationId, nameof(ForgetJobOutput), o => o.ForgetOutput(forget, _options.UtcNow())),
             SetJobOutputKeep keep => OnOrder(keep.CorrelationId, nameof(SetJobOutputKeep), o => o.SetOutputKeep(keep, _options.UtcNow())),
             SetJobOutputName name => OnOrder(name.CorrelationId, nameof(SetJobOutputName), o => o.NameOutputFile(name, _options.UtcNow())),
+            RecordOrderResults results => OnOrder(results.CorrelationId, nameof(RecordOrderResults), o => o.SetResults(results, _options.UtcNow())),
             ExpireJobOutput expire => OnOrder(expire.CorrelationId, nameof(ExpireJobOutput), o => o.ExpireOutput(expire, _options.UtcNow())),
             RegisterNode registerNode => Handle(registerNode),
             RevokeNodeKey revokeNodeKey => Handle(revokeNodeKey),

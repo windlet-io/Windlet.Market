@@ -31,7 +31,7 @@ public class SchemaCatalogueTests
         var schemas = SchemaFiles.Select(SchemaIdOf).Order().ToList();
         var mappers = MapperSchemaIds.Order().ToList();
         Assert.That(schemas, Is.EqualTo(mappers), "a command exists only when it has a schema, and a schema only for a command the Worker handles");
-        Assert.That(schemas, Has.Count.EqualTo(26));
+        Assert.That(schemas, Has.Count.EqualTo(27));
         Assert.That(SchemaCatalogue.FromDirectory().Ids.Order(), Is.EqualTo(schemas));
     }
 
@@ -85,7 +85,7 @@ public class SchemaCatalogueTests
     {
         var catalogue = SchemaCatalogue.FromDirectory();
         var samples = Directory.EnumerateFiles(SamplesRoot, "*.json").ToList();
-        Assert.That(samples, Has.Count.EqualTo(26));
+        Assert.That(samples, Has.Count.EqualTo(27));
         Assert.Multiple(() =>
         {
             foreach (var sample in samples)

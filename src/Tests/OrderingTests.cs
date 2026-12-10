@@ -942,6 +942,45 @@ public class OrderingTests
         Assert.That(_market.OrderEvents.OfType<OutputKeepSetV1>(), Is.Empty);
     }
 
+    private IEnumerable<long> ResultsSet() => _market.OrderEvents.OfType<OrderResultsSetV1>().Select(e => e.Bytes);
+
+    [Test]
+    public void An_ended_orders_results_are_set_each_time_with_their_bytes_and_cleared_once()
+    {
+        Started();
+        Ended();
+        _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["SenderId"] = "user-ada", ["SenderKind"] = "person" });
+        var set = _market.OrderEvents.OfType<OrderResultsSetV1>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(set.Bytes, Is.EqualTo(2048));
+            Assert.That(set.SetAt, Is.EqualTo(_market.Now));
+            Assert.That(set.Metadata["tenant-id"], Is.EqualTo(MarketHarness.Orderer));
+            Assert.That(set.Metadata["sender-id"], Is.EqualTo("user-ada"));
+        });
+        _market.Send("record-order-results");
+        _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["Bytes"] = 0L });
+        _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["Bytes"] = 0L });
+        Assert.That(ResultsSet(), Is.EqualTo(new long[] { 2048, 2048, 0 }), "the same results set again are a new set, and clearing none records nothing");
+    }
+
+    [Test]
+    public void Results_are_set_only_on_the_accounts_own_ended_order_and_the_schema_bounds_them_to_256_KiB()
+    {
+        _market.Send("record-order-results");
+        Started();
+        _market.Send("record-order-results");
+        Assert.That(ResultsSet(), Is.Empty, "no order, then a running one");
+        Ended();
+        _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["TenantId"] = "acct-eve" });
+        _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["Bytes"] = 0L });
+        Assert.That(ResultsSet(), Is.Empty, "another account's, or clearing none");
+        _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["Bytes"] = 256L * 1024 });
+        Assert.That(ResultsSet(), Is.EqualTo(new long[] { 256 * 1024 }));
+        Assert.Throws<ArgumentException>(() => _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["Bytes"] = 256L * 1024 + 1 }));
+        Assert.Throws<ArgumentException>(() => _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["Bytes"] = -1L }));
+    }
+
     private void Stored()
     {
         Started();

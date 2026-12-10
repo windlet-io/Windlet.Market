@@ -132,6 +132,8 @@ public class Ordering : AggregateBase
     private (int? Days, DateTime? Until) _keep;
     /// <summary>The names people gave files of the stored output (Windlet.Ui#252), by path; a file not here has its made name.</summary>
     private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
+    private long _resultsBytes;
+    public const long ResultsMaxBytes = 256 * 1024;
     public const int OutputNameMaxLength = 80;
     public const int OutputPathMaxLength = 1024;
     /// <summary>The most days an output's own value keeps it, counted from when it is stored, as storage.keep_days allows.</summary>
@@ -166,6 +168,7 @@ public class Ordering : AggregateBase
         RegisterTransition<OutputForgottenV1>(_ => _output = OutputForgotten);
         RegisterTransition<OutputKeepSetV1>(evt => _keep = (evt.Days, evt.Until));
         RegisterTransition<OutputFileNamedV1>(Apply);
+        RegisterTransition<OrderResultsSetV1>(evt => _resultsBytes = evt.Bytes);
         RegisterTransition<OutputExpiredV1>(_ => _output = OutputForgotten);
         RegisterTransition<JobStoppingV1>(Apply);
         RegisterTransition<NodeFactReportedV1>(Apply);
@@ -637,6 +640,19 @@ public class Ordering : AggregateBase
     {
         if (evt.Name is null) _names.Remove(evt.Path);
         else _names[evt.Path] = evt.Name;
+    }
+
+    /// <summary>
+    /// Results a person or their agent set on the ended order (Windlet.Ui#271), a results.md of Bytes the edge stored beside its output, at most
+    /// <see cref="ResultsMaxBytes"/>; Bytes 0 clears them. Each set is recorded, the same size again too, since its text may differ; clearing none records nothing.
+    /// </summary>
+    public void SetResults(RecordOrderResults cmd, DateTime utcNow)
+    {
+        Ensure.NotNull(cmd, nameof(cmd));
+        Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
+        if (!Exists || !Ours(cmd.TenantId) || _phase != Ended || cmd.Bytes is < 0 or > ResultsMaxBytes) return;
+        if (cmd.Bytes == 0 && _resultsBytes == 0) return;
+        RaiseEvent(new OrderResultsSetV1(cmd.Bytes, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
     }
 
     private static bool IsRelativePath(string? path) =>

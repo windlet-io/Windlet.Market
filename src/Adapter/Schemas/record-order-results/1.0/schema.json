@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RecordOrderResults",
+  "description": "Records the results a person or their agent set on an ended order (Windlet.Ui#271), a results.md the edge stored beside its output, sent with the platform's credential by the edge. Bytes is its size, at most 256 KiB, and counts in the account's storage; 0 clears them. An order not ended, another account's, Bytes out of bounds, or clearing results never set: nothing. Produces: OrderResultsSetV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account." },
+    "Bytes": { "type": "integer", "minimum": 0, "maximum": 262144, "description": "The stored results.md's size in bytes; 0 clears the results." }
+  },
+  "required": ["CorrelationId", "TenantId", "Bytes"],
+  "additionalProperties": false,
+  "x-source": "market",
+  "x-scope": "platform"
+}
