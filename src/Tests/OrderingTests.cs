@@ -959,9 +959,29 @@ public class OrderingTests
             Assert.That(set.Metadata["sender-id"], Is.EqualTo("user-ada"));
         });
         _market.Send("record-order-results");
+        Assert.That(ResultsSet(), Is.EqualTo(new long[] { 2048 }), "the same command delivered again records nothing");
+        _market.Now = _market.Now.AddSeconds(1);
+        _market.Send("record-order-results");
+        _market.Now = _market.Now.AddSeconds(1);
         _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["Bytes"] = 0L });
+        _market.Now = _market.Now.AddSeconds(1);
         _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["Bytes"] = 0L });
-        Assert.That(ResultsSet(), Is.EqualTo(new long[] { 2048, 2048, 0 }), "the same results set again are a new set, and clearing none records nothing");
+        Assert.That(ResultsSet(), Is.EqualTo(new long[] { 2048, 2048, 0 }), "the same results set again later are a new set, and clearing none records nothing");
+    }
+
+    [Test]
+    public void A_results_command_older_than_the_last_set_is_a_redelivery_and_records_nothing()
+    {
+        Started();
+        Ended();
+        var first = _market.Now;
+        _market.Send("record-order-results");
+        _market.Now = first.AddSeconds(5);
+        _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["Bytes"] = 100L });
+        _market.Now = first;
+        _market.Send("record-order-results");
+        _market.Send("record-order-results", new Dictionary<string, dynamic?> { ["Bytes"] = 0L });
+        Assert.That(ResultsSet(), Is.EqualTo(new long[] { 2048, 100 }), "a set or a clear stamped before the last set does not undo it");
     }
 
     [Test]
