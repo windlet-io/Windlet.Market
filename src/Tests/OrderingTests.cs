@@ -935,6 +935,24 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_order_is_named_as_run_job_asks_a_blank_name_records_none_and_a_long_one_is_refused()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["Name"] = "  eval full154 on blog\u0007 " });
+        Assert.That(_market.OrderEvents.OfType<OrderNamedV1>().Select(e => e.Name), Is.EqualTo(new[] { "eval full154 on blog" }));
+        Assert.That(_market.OrderEvents.IndexOf(_market.OrderEvents.OfType<OrderNamedV1>().Single()), Is.GreaterThan(_market.OrderEvents.IndexOf(_market.OrderEvents.OfType<JobQueuedV9>().Single())));
+        foreach (var name in new string?[] { null, "   ", "\u0007" })
+        {
+            var market = new MarketHarness();
+            market.Send("run-job", new Dictionary<string, dynamic?> { ["Name"] = name });
+            Assert.That(market.OrderEvents.OfType<JobQueuedV9>().ToList(), Has.Count.EqualTo(1), $"{name?.Length}: the order is taken");
+            Assert.That(market.OrderEvents.OfType<OrderNamedV1>(), Is.Empty, $"{name?.Length}: no name");
+        }
+        var refused = new MarketHarness();
+        Assert.Throws<ArgumentException>(() => refused.Send("run-job", new Dictionary<string, dynamic?> { ["Name"] = new string('n', Domain.Aggregates.Ordering.NameMaxLength + 1) }));
+        Assert.That(refused.OrderEvents, Is.Empty, "the schema refuses a name over the limit");
+    }
+
+    [Test]
     public void An_order_with_no_disk_keeps_no_output()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["KeepDays"] = 7, ["DiskBytes"] = null });

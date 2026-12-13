@@ -94,6 +94,8 @@ public class Ordering : AggregateBase
     public const string OutputForgotten = "forgotten";
 
     public const int ImageMaxLength = 512;
+    /// <summary>The longest name an order takes (Windlet.Ui#281).</summary>
+    public const int NameMaxLength = 80;
     public const int ListedFilesPerEvent = 100;
     public const int MaxFiles = 1000;
     public static readonly IReadOnlySet<string> OutputFailureReasons = new HashSet<string>(StringComparer.Ordinal)
@@ -169,6 +171,7 @@ public class Ordering : AggregateBase
         RegisterTransition<OutputFailedV1>(_ => _output = OutputFailed);
         RegisterTransition<OutputForgottenV1>(_ => _output = OutputForgotten);
         RegisterTransition<OutputKeepSetV1>(evt => _keep = (evt.Days, evt.Until));
+        RegisterTransition<OrderNamedV1>(_ => { });
         RegisterTransition<OutputFileNamedV1>(Apply);
         RegisterTransition<OrderResultsSetV1>(evt => (_resultsBytes, _resultsAt) = (evt.Bytes, evt.SetAt));
         RegisterTransition<OutputExpiredV1>(_ => _output = OutputForgotten);
@@ -398,6 +401,8 @@ public class Ordering : AggregateBase
             RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
         if (cmd.DiskBytes is not null && cmd.KeepDays is { } days && days is >= 0 and <= KeepDaysMost)
             RaiseEvent(new OutputKeepSetV1(days, null, now, cmd.Metadata));
+        if (InputText.Sanitise(cmd.Name, NameMaxLength) is { } name)
+            RaiseEvent(new OrderNamedV1(name, now, cmd.Metadata));
     }
 
     /// <summary>One file of an order that asked to land its results is stored. Whatever the order's phase, since a file may finish uploading as it ends; the same name twice adds nothing.</summary>

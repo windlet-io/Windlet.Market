@@ -39,6 +39,8 @@ public class RunJob : Command
     /// <summary>Whether what the job moves into /land reaches the account's storage as it runs (Windlet.Ui#108).</summary>
     public bool? Land { get; set; }
     public int? KeepDays { get; set; }
+    /// <summary>What the order is for, in its sender's words (Windlet.Ui#281); null when it has none.</summary>
+    public string? Name { get; set; }
     public List<string>? Inputs { get; set; }
     public List<InputObject>? ResolvedInputs { get; set; }
     /// <summary>What the edge still writes; an order is billed at its accepted offers' prices (<see cref="Accepted"/>), never at this.</summary>

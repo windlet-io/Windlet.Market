@@ -39,6 +39,7 @@
     "Endpoint": { "type": ["string", "null"], "minLength": 1, "maxLength": 256, "description": "The address the gateway answers the order at, written by the edge when the order asks for a port." },
     "Land": { "type": ["boolean", "null"], "description": "Whether what the job moves into /land reaches the account's storage as it runs (Windlet.Ui#108). It needs a disk." },
     "KeepDays": { "type": ["integer", "null"], "minimum": 0, "maximum": 3650, "description": "How long the order's output and what it lands are kept, its own value over the account's (Windlet.Ui#248): days counted from when each is stored, 0 until deleted. Recorded as OutputKeepSetV1 after the order, for an order with a disk." },
+    "Name": { "type": ["string", "null"], "maxLength": 80, "description": "What the order is for, in its sender's words (Windlet.Ui#281). Recorded as OrderNamedV1 after the order; blank records none." },
     "Inputs": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 100, "description": "The inputs as the renter named them: keys, prefixes ending in / and orders/<order>/, at most 100." },
     "ResolvedInputs": {
       "type": "array",
