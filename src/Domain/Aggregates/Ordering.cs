@@ -401,7 +401,7 @@ public class Ordering : AggregateBase
             RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
         if (cmd.DiskBytes is not null && cmd.KeepDays is { } days && days is >= 0 and <= KeepDaysMost)
             RaiseEvent(new OutputKeepSetV1(days, null, now, cmd.Metadata));
-        if (InputText.Sanitise(cmd.Name, NameMaxLength) is { } name)
+        if (InputText.Sanitise(cmd.Name, 2 * NameMaxLength) is { } name && name.EnumerateRunes().Count() <= NameMaxLength)
             RaiseEvent(new OrderNamedV1(name, now, cmd.Metadata));
     }
 

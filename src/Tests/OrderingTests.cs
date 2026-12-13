@@ -947,6 +947,10 @@ public class OrderingTests
             Assert.That(market.OrderEvents.OfType<JobQueuedV9>().ToList(), Has.Count.EqualTo(1), $"{name?.Length}: the order is taken");
             Assert.That(market.OrderEvents.OfType<OrderNamedV1>(), Is.Empty, $"{name?.Length}: no name");
         }
+        var astral = new MarketHarness();
+        var emoji = string.Concat(Enumerable.Repeat("\U0001F600", Domain.Aggregates.Ordering.NameMaxLength));
+        astral.Send("run-job", new Dictionary<string, dynamic?> { ["Name"] = emoji });
+        Assert.That(astral.OrderEvents.OfType<OrderNamedV1>().Single().Name, Is.EqualTo(emoji), "80 characters outside the basic plane are 80, as the schema counts them");
         var refused = new MarketHarness();
         Assert.Throws<ArgumentException>(() => refused.Send("run-job", new Dictionary<string, dynamic?> { ["Name"] = new string('n', Domain.Aggregates.Ordering.NameMaxLength + 1) }));
         Assert.That(refused.OrderEvents, Is.Empty, "the schema refuses a name over the limit");
