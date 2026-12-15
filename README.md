@@ -25,7 +25,7 @@ them to Windlet.Telemetry.
 | `record-order-results` | the platform credential, through the API, for the results a person or their agent set on an ended order, a results.md the edge stored beside its output (Windlet.Ui#271) | `OrderResultsSetV1` (its `Bytes`, at most 256 KiB, counted in the account's storage; 0 clears them), only for the account's own ended order; each set is recorded, and clearing none records nothing |
 | `expire-job-output` | the platform credential, through the API, for expiry-pm, once the archive is deleted (Windlet.Ui#248) | `OutputExpiredV1` with the reason, once, for a stored output: it reads forgotten |
 | `place-job` | market-pm, on a free device of a node that is up, holds a key and meets the order's floors, with the accepted `Offer` the device's name matched, and never as one it does not accept | `JobPlacedV3` (Windlet.Ui#142: the `Offer`, its `Model` and the `PricePerSecond` it was accepted at, which the order is billed at from its placement; a requeued order's next placement records its own). An order by size, taken before Windlet.Ui#234, accepts no offer and is placed no more; `JobPlacedV1` and `V2` stay readable |
-| `fail-job` | market-pm: `node-lost` (its node is lost) or `no-node-in-time` (no node took it before its deadline) or `inputs-not-fetched` (placed, not started, past `storage.input_seconds`) | `JobFailedV1`, or `JobRequeuedV1` for a placed order not started (below) |
+| `fail-job` | market-pm: `node-lost` (its node is lost) or `no-node-in-time` (no node took it within the platform's `market.queue_wait_seconds`) or `inputs-not-fetched` (placed, not started, past `storage.input_seconds`) | `JobFailedV1`, or `JobRequeuedV1` for a placed order not started (below) |
 | `stop-overdue-job` | market-pm, for a job running past its `DeadlineSeconds` | `JobStoppingV1` |
 | `end-unconfirmed-stop` | market-pm, for a stop its node did not confirm within the grace | `JobStoppedV1` |
 | `mark-node-up` | market-pm, for a node holding a key whose readings are recent | `NodeStateChangedV1` (up) |
@@ -46,7 +46,7 @@ order's: the order is `JobRequeuedV1`, queued again as its next attempt (2, then
 placed on that node again; that node's later facts count for nothing. Its client's stop, a start already told, or a reason that is
 the order's (its image not found, its container failed or ran out of memory) end it as before. A third such failure ends it with
 `JobFailedV1`, the node's reason followed by "it was placed on 3 nodes and none could run it, so nothing was billed: order it
-again later"; a requeued order no node takes before its deadline ends with "no other node could take it after its node failed it,
+again later"; a requeued order no node takes within `market.queue_wait_seconds` of its requeue ends with "no other node could take it after its node failed it,
 so nothing was billed: order it again later". When the last node's reason was no room for its image or an image past its bound,
 either ending names get-menu's `image_most_bytes` and says to order one that fits, in place of ordering it again later.
 
