@@ -736,6 +736,49 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_output_the_node_wrote_to_the_accounts_own_store_is_stored_naming_the_store_and_its_hash()
+    {
+        Started();
+        Ended();
+        var hash = new string('A', 64);
+        _market.Send("store-job-output", new Dictionary<string, dynamic?>
+        {
+            ["Files"] = new List<object> { new Dictionary<string, object> { ["Path"] = "model.bin", ["Bytes"] = 9L, ["Offset"] = 512L } },
+            ["Bytes"] = 2048L, ["Archive"] = "output.tar", ["Store"] = "https://s3.example.com/team?region=us-east-1", ["Sha256"] = hash
+        });
+
+        var stored = _market.OrderEvents.OfType<OutputsStoredV3>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((stored.Store, stored.Sha256, stored.Archive, stored.Bytes), Is.EqualTo(("https://s3.example.com/team?region=us-east-1", new string('a', 64), "output.tar", 2048L)));
+            Assert.That(stored.Files.Single(), Is.EqualTo(new ArchivedFile("model.bin", 9L, 512L)));
+            Assert.That(_market.OrderEvents.OfType<OutputsStoredV2>(), Is.Empty);
+        });
+        _market.Send("fail-job-output");
+        Assert.That(_market.OrderEvents.OfType<OutputFailedV1>(), Is.Empty, "stored already");
+    }
+
+    [Test]
+    public void A_store_with_no_archive_or_hash_or_not_over_https_is_refused_and_records_nothing()
+    {
+        Started();
+        Ended();
+        var file = new List<object> { new Dictionary<string, object> { ["Path"] = "a", ["Bytes"] = 1L, ["Offset"] = 512L } };
+        foreach (var (store, archive, sha) in new (string, string?, string?)[]
+                 {
+                     ("https://s3.example.com/team", null, new string('a', 64)), ("https://s3.example.com/team", "output.tar", null),
+                     ("https://s3.example.com/team", "output.tar", "xyz"), ("http://s3.example.com/team", "output.tar", new string('a', 64))
+                 })
+        {
+            var told = new Dictionary<string, dynamic?> { ["Files"] = file, ["Bytes"] = 1024L, ["Store"] = store };
+            if (archive is not null) told["Archive"] = archive;
+            if (sha is not null) told["Sha256"] = sha;
+            Assert.Throws<ArgumentException>(() => _market.Send("store-job-output", told), $"{store} {archive} {sha}");
+        }
+        Assert.That(_market.OrderEvents.OfType<OutputsStoredV3>().Concat<Evento.Event>(_market.OrderEvents.OfType<OutputsStoredV2>()).Concat(_market.OrderEvents.OfType<OutputsStoredV1>()), Is.Empty);
+    }
+
+    [Test]
     public void An_order_that_asks_to_land_its_results_is_taken_saying_so_and_one_that_does_not_says_not()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true });

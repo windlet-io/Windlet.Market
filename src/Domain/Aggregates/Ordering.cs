@@ -167,6 +167,7 @@ public class Ordering : AggregateBase
         RegisterTransition<OutputsStoredV1>(_ => _output = OutputStored);
         RegisterTransition<OutputListedV1>(_ => { });
         RegisterTransition<OutputsStoredV2>(_ => _output = OutputStored);
+        RegisterTransition<OutputsStoredV3>(_ => _output = OutputStored);
         RegisterTransition<OutputListedV2>(_ => { });
         RegisterTransition<OutputFailedV1>(_ => _output = OutputFailed);
         RegisterTransition<OutputForgottenV1>(_ => _output = OutputForgotten);
@@ -581,10 +582,14 @@ public class Ordering : AggregateBase
         if (_output != OutputPending || !Ours(cmd.TenantId) || cmd.Bytes < 0 || cmd.Seconds < 0) return;
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         var metadata = Metadata(cmd.Metadata);
+        if (cmd.Store is not null && (cmd.Archive is null || !OwnStore(cmd.Store) || cmd.Sha256 is not { } hash || !Sha256Hex(hash))) return;
         if (cmd.Archive is { } archive)
         {
             var archived = (cmd.Files ?? []).Take(MaxFiles).Select(f => new ArchivedFile(f.Path, f.Bytes, f.Offset)).ToList();
-            RaiseEvent(new OutputsStoredV2(cmd.Bytes, archived.Take(ListedFilesPerEvent).ToList(), archived.Count, cmd.FilesTruncated, cmd.Seconds, archive, now, metadata));
+            if (cmd.Store is { } store)
+                RaiseEvent(new OutputsStoredV3(cmd.Bytes, archived.Take(ListedFilesPerEvent).ToList(), archived.Count, cmd.FilesTruncated, cmd.Seconds, archive, store, cmd.Sha256!.ToLowerInvariant(), now, metadata));
+            else
+                RaiseEvent(new OutputsStoredV2(cmd.Bytes, archived.Take(ListedFilesPerEvent).ToList(), archived.Count, cmd.FilesTruncated, cmd.Seconds, archive, now, metadata));
             for (var from = ListedFilesPerEvent; from < archived.Count; from += ListedFilesPerEvent)
                 RaiseEvent(new OutputListedV2(from, archived.Skip(from).Take(ListedFilesPerEvent).ToList(), now, Metadata(cmd.Metadata)));
             return;
@@ -594,6 +599,11 @@ public class Ordering : AggregateBase
         for (var from = ListedFilesPerEvent; from < files.Count; from += ListedFilesPerEvent)
             RaiseEvent(new OutputListedV1(from, files.Skip(from).Take(ListedFilesPerEvent).ToList(), now, Metadata(cmd.Metadata)));
     }
+
+    private static bool OwnStore(string store) =>
+        store.Length <= 256 && Uri.TryCreate(store, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0;
+
+    private static bool Sha256Hex(string hash) => hash.Length == 64 && hash.All(Uri.IsHexDigit);
 
     public void FailOutput(FailJobOutput cmd, DateTime utcNow)
     {
