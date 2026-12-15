@@ -26,7 +26,7 @@
     },
     "Image": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 512, "description": "The container image to run, as a registry names it." },
     "Args": { "type": "array", "items": { "type": "string", "maxLength": 1024 }, "maxItems": 64, "description": "The command's arguments, in order." },
-    "DeadlineSeconds": { "type": ["integer", "null"], "minimum": 1, "maximum": 604800, "description": "How long the job may run once started; while unplaced, how long the order waits for a node." },
+    "DeadlineSeconds": { "type": ["integer", "null"], "minimum": 1, "maximum": 604800, "description": "How long the job may run once started. It does not bound the wait for a node: that is the platform's market.queue_wait_seconds (Windlet.Ui#278)." },
     "MemoryBytes": { "type": "integer", "minimum": 0, "description": "The floor on a device's memory, written by the edge." },
     "ComputeApi": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 32, "description": "The compute API the order needs (cuda, rocm…), written by the edge." },
     "ComputeVersion": { "type": ["string", "null"], "maxLength": 32, "description": "The compute API's version the order needs, or newer; null takes any." },
