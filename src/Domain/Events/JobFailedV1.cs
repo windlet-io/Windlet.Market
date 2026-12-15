@@ -1,7 +1,7 @@
 namespace Domain.Events;
 
 /// <summary>
-/// The market ended the order as failed, with its reason: no node took it before its deadline, or the node that ran it was lost.
+/// The market ended the order as failed, with its reason: no node took it within the platform's queue wait (before Windlet.Ui#278, its deadline), or the node that ran it was lost.
 /// A node's own JobFailed is a <see cref="NodeFactReportedV1"/>.
 /// </summary>
 public class JobFailedV1 : Evento.Event

@@ -36,7 +36,7 @@ public class Ordering : AggregateBase
 
     /// <summary>The reasons the market's own decisions record.</summary>
     public const string NodeLostReason = "the node that ran it was lost";
-    public const string NoNodeInTimeReason = "no node could take it before its deadline";
+    public const string NoNodeInTimeReason = "no node could take it within the platform's queue wait";
     public const string InputsNotFetchedReason = "its inputs were not fetched within storage.input_seconds";
     public const string PastDeadlineReason = "past its deadline_seconds";
     /// <summary>What a node's reason starts with when it says which input failed and what to do: the reason is the node's side as the plain one is.</summary>

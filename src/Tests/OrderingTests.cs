@@ -112,7 +112,7 @@ public class OrderingTests
         Assert.That(_market.OrderEvents.OfType<JobFailedV1>(), Is.Empty, "not placed: no node of its was lost");
 
         _market.Send("fail-job");
-        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason, Is.EqualTo("no node could take it before its deadline"));
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason, Is.EqualTo("no node could take it within the platform's queue wait"));
 
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["CorrelationId"] = Second });
         _market.Place(Second);
