@@ -135,7 +135,7 @@ public class SchemaCatalogueTests
             ("run-job", "DeadlineSeconds", 0), ("run-job", "MemoryBytes", -1), ("run-job", "PricePerSecond", -0.1), ("run-job", "Currency", "eur"),
             ("run-job", "CorrelationId", "not-a-uuid"), ("register-node", "Name", "Lab A"), ("register-node", "KeyHash", "abc"),
             ("register-node", "TenantId", " "), ("revoke-node-key", "Node", "lab_a"), ("mark-node-idle", "Since", "yesterday"), ("mark-node-idle", "Since", null), ("mark-node-active", "Node", "Lab A"), ("stop-job", "TenantId", " "),
-            ("land-job-result", "Name", "clip.mp4\n"), ("land-job-result", "Sha256", new string('a', 64) + "\n"), ("land-job-result", "Store", "s3:https://"), ("land-job-result", "Store", "azure-blob:https://key:secret@acct.blob.core.windows.net/runs"), ("store-job-output", "Store", "s3:https://"), ("store-job-output", "Store", "s3:https://user@s3.example/b?region=x"),
+            ("land-job-result", "Name", "clip.mp4\n"), ("land-job-result", "Sha256", new string('a', 64) + "\n"), ("land-job-result", "Store", "s3:https://"), ("land-job-result", "Store", "azure-blob:https://key:secret@acct.blob.core.windows.net/runs"), ("store-job-output", "Store", "s3:https://"), ("store-job-output", "Store", "s3:https://user@s3.example/b?region=x"), ("land-job-result", "Store", "s3:https://s3.example:99999/b"), ("land-job-result", "Store", "s3:https://a..b/x"), ("land-job-result", "Store", "s3:https://./b"), ("store-job-output", "Store", "s3:https://.example/b"),
         };
         Assert.Multiple(() =>
         {
