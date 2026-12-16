@@ -180,6 +180,7 @@ public class Ordering : AggregateBase
         RegisterTransition<NodeFactReportedV1>(Apply);
         RegisterTransition<JobListeningV1>(Apply);
         RegisterTransition<ResultLandedV1>(evt => _landed.Add(evt.Name));
+        RegisterTransition<ResultLandedV2>(evt => _landed.Add(evt.Name));
         RegisterTransition<JobFailedV1>(Apply);
         RegisterTransition<JobRequeuedV1>(Apply);
         RegisterTransition<JobStoppedV1>(Apply);
@@ -406,13 +407,18 @@ public class Ordering : AggregateBase
             RaiseEvent(new OrderNamedV1(name, now, cmd.Metadata));
     }
 
-    /// <summary>One file of an order that asked to land its results is stored. Whatever the order's phase, since a file may finish uploading as it ends; the same name twice adds nothing.</summary>
+    /// <summary>One file of an order that asked to land its results is stored, on the platform's storage or, with Store, in the account's own (Windlet.Ui#288). Whatever the order's phase, since a file may finish uploading as it ends; the same name twice adds nothing.</summary>
     public void LandResult(LandJobResult cmd, DateTime utcNow)
     {
         Ensure.NotNull(cmd, nameof(cmd));
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (!_lands || !Ours(cmd.TenantId) || cmd.Bytes < 0 || string.IsNullOrEmpty(cmd.Name) || _landed.Contains(cmd.Name)) return;
-        RaiseEvent(new ResultLandedV1(cmd.Name, cmd.Bytes, cmd.Sha256, CommandTime.AppliesOf(cmd.Metadata) ?? utcNow, Metadata(cmd.Metadata)));
+        if (cmd.Store is { } store && !OwnStore(store)) return;
+        var landedAt = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
+        if (cmd.Store is not null)
+            RaiseEvent(new ResultLandedV2(cmd.Name, cmd.Bytes, cmd.Sha256, cmd.Store, landedAt, Metadata(cmd.Metadata)));
+        else
+            RaiseEvent(new ResultLandedV1(cmd.Name, cmd.Bytes, cmd.Sha256, landedAt, Metadata(cmd.Metadata)));
     }
 
     /// <summary>

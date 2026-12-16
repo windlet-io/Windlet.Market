@@ -849,6 +849,26 @@ public class OrderingTests
     }
 
     [Test]
+    public void A_file_landed_in_the_accounts_own_store_names_it_and_one_of_another_kind_or_not_over_https_records_nothing()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true });
+        _market.Place();
+
+        foreach (var store in new[] { "gcs:https://store.example/runs", "s3:http://store.example/runs", "https://store.example/runs" })
+            Assert.Throws<ArgumentException>(() => _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "refused.bin", ["Store"] = store }), store);
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "model.bin", ["Store"] = "azure-blob:https://teamacct.blob.core.windows.net/runs" });
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "model.bin", ["Store"] = "azure-blob:https://teamacct.blob.core.windows.net/runs" });
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "plain.bin" });
+
+        var own = _market.OrderEvents.OfType<ResultLandedV2>().ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(own.Select(l => (l.Name, l.Store)), Is.EqualTo(new[] { ("model.bin", "azure-blob:https://teamacct.blob.core.windows.net/runs") }), "once, and only a store of a known kind over https");
+            Assert.That(_market.OrderEvents.OfType<ResultLandedV1>().Select(l => l.Name), Is.EqualTo(new[] { "plain.bin" }), "no Store: the platform's storage, as before");
+        });
+    }
+
+    [Test]
     public void An_order_that_did_not_ask_lands_nothing()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L });
