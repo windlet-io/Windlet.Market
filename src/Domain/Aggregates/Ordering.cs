@@ -601,7 +601,8 @@ public class Ordering : AggregateBase
     }
 
     private static bool OwnStore(string store) =>
-        store.Length <= 256 && Uri.TryCreate(store, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0;
+        store.Length <= 256 && store.IndexOf(':') is var colon and > 0 && store[..colon] is "s3" or "azure-blob"
+        && Uri.TryCreate(store[(colon + 1)..], UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0;
 
     private static bool Sha256Hex(string hash) => hash.Length == 64 && hash.All(Uri.IsHexDigit);
 

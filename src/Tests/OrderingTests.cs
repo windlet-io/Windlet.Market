@@ -744,13 +744,13 @@ public class OrderingTests
         _market.Send("store-job-output", new Dictionary<string, dynamic?>
         {
             ["Files"] = new List<object> { new Dictionary<string, object> { ["Path"] = "model.bin", ["Bytes"] = 9L, ["Offset"] = 512L } },
-            ["Bytes"] = 2048L, ["Archive"] = "output.tar", ["Store"] = "https://s3.example.com/team?region=us-east-1", ["Sha256"] = hash
+            ["Bytes"] = 2048L, ["Archive"] = "output.tar", ["Store"] = "azure-blob:https://teamacct.blob.core.windows.net/team", ["Sha256"] = hash
         });
 
         var stored = _market.OrderEvents.OfType<OutputsStoredV3>().Single();
         Assert.Multiple(() =>
         {
-            Assert.That((stored.Store, stored.Sha256, stored.Archive, stored.Bytes), Is.EqualTo(("https://s3.example.com/team?region=us-east-1", new string('a', 64), "output.tar", 2048L)));
+            Assert.That((stored.Store, stored.Sha256, stored.Archive, stored.Bytes), Is.EqualTo(("azure-blob:https://teamacct.blob.core.windows.net/team", new string('a', 64), "output.tar", 2048L)));
             Assert.That(stored.Files.Single(), Is.EqualTo(new ArchivedFile("model.bin", 9L, 512L)));
             Assert.That(_market.OrderEvents.OfType<OutputsStoredV2>(), Is.Empty);
         });
@@ -766,8 +766,9 @@ public class OrderingTests
         var file = new List<object> { new Dictionary<string, object> { ["Path"] = "a", ["Bytes"] = 1L, ["Offset"] = 512L } };
         foreach (var (store, archive, sha) in new (string, string?, string?)[]
                  {
-                     ("https://s3.example.com/team", null, new string('a', 64)), ("https://s3.example.com/team", "output.tar", null),
-                     ("https://s3.example.com/team", "output.tar", "xyz"), ("http://s3.example.com/team", "output.tar", new string('a', 64))
+                     ("s3:https://s3.example.com/team", null, new string('a', 64)), ("s3:https://s3.example.com/team", "output.tar", null),
+                     ("s3:https://s3.example.com/team", "output.tar", "xyz"), ("s3:http://s3.example.com/team", "output.tar", new string('a', 64)),
+                     ("https://s3.example.com/team", "output.tar", new string('a', 64)), ("gcs:https://s3.example.com/team", "output.tar", new string('a', 64))
                  })
         {
             var told = new Dictionary<string, dynamic?> { ["Files"] = file, ["Bytes"] = 1024L, ["Store"] = store };
