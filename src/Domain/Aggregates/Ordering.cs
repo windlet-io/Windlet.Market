@@ -161,6 +161,7 @@ public class Ordering : AggregateBase
         RegisterTransition<JobQueuedV10>(Apply);
         RegisterTransition<JobQueuedV11>(Apply);
         RegisterTransition<InputsResolvedV1>(_ => { });
+        RegisterTransition<InputsResolvedV2>(_ => { });
         RegisterTransition<JobPlacedV1>(Apply);
         RegisterTransition<JobPlacedV2>(Apply);
         RegisterTransition<JobPlacedV3>(Apply);
@@ -390,6 +391,7 @@ public class Ordering : AggregateBase
         if (cmd.Network is not (null or NetworkSites)) return;
         if (cmd.Network is NetworkSites && (cmd.DiskBytes is null || cmd.Sites is not { Count: > 0 })) return;
         if (cmd.Land == true && cmd.DiskBytes is null) return;
+        if (cmd.ResolvedInputs is { } named && named.Any(i => i is { Store: { } store } && !OwnStore(store))) return;
         if (cmd.Port is { } asked && (asked is < LowestPort or > HighestPort || cmd.DiskBytes is null || string.IsNullOrWhiteSpace(cmd.Endpoint) || cmd.Endpoint.Length > EndpointMaxLength)) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
@@ -400,7 +402,12 @@ public class Ordering : AggregateBase
             cmd.DeadlineSeconds, cmd.MemoryBytes, cmd.ComputeApi, cmd.ComputeVersion, cmd.HostMemoryBytes, cmd.DiskBytes, cmd.ImageBytes, cmd.Inputs ?? [],
             cmd.Network, cmd.Network is null ? null : cmd.Sites, cmd.Port, cmd.Endpoint, cmd.Land == true, cmd.Currency, senderId, senderKind, now, cmd.Metadata));
         if (cmd.DiskBytes is not null && cmd.ResolvedInputs is { Count: > 0 } resolved)
-            RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        {
+            if (resolved.Any(r => r.Store is not null))
+                RaiseEvent(new InputsResolvedV2(resolved.Select(r => new ResolvedInputV2(r.Key, r.Bytes, r.Store)).ToList(), now, cmd.Metadata));
+            else
+                RaiseEvent(new InputsResolvedV1(resolved.Select(r => new ResolvedInput(r.Key, r.Bytes)).ToList(), now, cmd.Metadata));
+        }
         if (cmd.DiskBytes is not null && cmd.KeepDays is { } days && days is >= 0 and <= KeepDaysMost)
             RaiseEvent(new OutputKeepSetV1(days, null, now, cmd.Metadata));
         if (InputText.Sanitise(cmd.Name, 2 * NameMaxLength) is { } name && name.EnumerateRunes().Count() <= NameMaxLength)

@@ -303,6 +303,24 @@ public class OrderingTests
     private void Ended(string type = "JobFinished") => _market.Fact(type, "f-end");
 
     [Test]
+    public void Inputs_read_from_the_accounts_own_store_are_resolved_with_it_and_one_of_another_kind_takes_no_order()
+    {
+        const string store = "azure-blob:https://teamacct.blob.core.windows.net/runs/windlet";
+        _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 107374182400L,
+            ["Inputs"] = new List<string> { "store:data/train.csv", "data/a.csv" },
+            ["ResolvedInputs"] = new List<object>
+            {
+                new Dictionary<string, object> { ["Key"] = "data/train.csv", ["Bytes"] = 0L, ["Store"] = store },
+                new Dictionary<string, object> { ["Key"] = "data/a.csv", ["Bytes"] = 10L }
+            }
+        });
+        Assert.That(_market.OrderEvents.OfType<InputsResolvedV2>().Single().Inputs, Is.EqualTo(new[] { new ResolvedInputV2("data/train.csv", 0, store), new ResolvedInputV2("data/a.csv", 10, null) }));
+        Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>(), Is.Empty);
+    }
+
+    [Test]
     public void An_order_with_a_disk_and_inputs_is_taken_with_them_its_inputs_resolved_once_and_it_is_placed_with_its_disk()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?>

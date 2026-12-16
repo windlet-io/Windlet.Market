@@ -61,4 +61,5 @@ public class InputObject
 {
     public string Key { get; set; } = string.Empty;
     public long Bytes { get; set; }
+    public string? Store { get; set; }
 }
