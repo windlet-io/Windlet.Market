@@ -303,7 +303,7 @@ public class OrderingTests
     private void Ended(string type = "JobFinished") => _market.Fact(type, "f-end");
 
     [Test]
-    public void Inputs_read_from_the_accounts_own_store_are_resolved_with_it_and_one_of_another_kind_takes_no_order()
+    public void Inputs_read_from_the_accounts_own_store_are_resolved_with_it()
     {
         const string store = "azure-blob:https://teamacct.blob.core.windows.net/runs/windlet";
         _market.Send("run-job", new Dictionary<string, dynamic?>
@@ -318,6 +318,21 @@ public class OrderingTests
         });
         Assert.That(_market.OrderEvents.OfType<InputsResolvedV2>().Single().Inputs, Is.EqualTo(new[] { new ResolvedInputV2("data/train.csv", 0, store), new ResolvedInputV2("data/a.csv", 10, null) }));
         Assert.That(_market.OrderEvents.OfType<InputsResolvedV1>(), Is.Empty);
+    }
+
+    [TestCase("http://teamacct.blob.core.windows.net/runs")]
+    [TestCase("ftp:https://teamacct.example/runs")]
+    [TestCase("s3:https://user@team.example/runs")]
+    public void An_input_in_a_store_of_another_kind_is_refused_by_name_and_is_no_order(string store)
+    {
+        var refused = Assert.Throws<ArgumentException>(() => _market.Send("run-job", new Dictionary<string, dynamic?>
+        {
+            ["DiskBytes"] = 107374182400L,
+            ["Inputs"] = new List<string> { "store:data/train.csv" },
+            ["ResolvedInputs"] = new List<object> { new Dictionary<string, object> { ["Key"] = "data/train.csv", ["Bytes"] = 0L, ["Store"] = store } }
+        }));
+        Assert.That(refused!.Message, Does.Contain("Store"));
+        Assert.That(_market.OrderEvents, Is.Empty);
     }
 
     [Test]
