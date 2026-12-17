@@ -64,7 +64,7 @@ public class MeteringTests
         void Fact(string type, string id) => own.Send("report-facts", new Dictionary<string, dynamic?>
         {
             ["TenantId"] = MarketHarness.Orderer,
-            ["Facts"] = new List<object> { new Dictionary<string, object?> { ["specversion"] = "1.0", ["id"] = id, ["source"] = $"best-peer/{MarketHarness.NodeName}", ["type"] = type, ["data"] = new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId } } }
+            ["Facts"] = new List<object> { new Dictionary<string, object?> { ["specversion"] = "1.0", ["id"] = id, ["source"] = $"windlet-node/{MarketHarness.NodeName}", ["type"] = type, ["data"] = new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId } } }
         });
         Fact("JobStarted", "own-started");
         own.Advance(TimeSpan.FromSeconds(100));

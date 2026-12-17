@@ -1,7 +1,7 @@
 namespace Domain.Events;
 
 /// <summary>
-/// The node's driver and devices as it reported them, best-peer's shape verbatim. No longer raised (a node's readings are
+/// The node's driver and devices as it reported them, windlet-node's shape verbatim. No longer raised (a node's readings are
 /// Windlet.Telemetry's, never an event); kept so the streams that hold it still replay, where it changes nothing.
 /// </summary>
 public class NodeReadingsReportedV1 : Evento.Event

@@ -148,7 +148,7 @@ public class OrderingTests
         var told = JsonNode.Parse(facts[1].Fact)!.AsObject();
         Assert.Multiple(() =>
         {
-            Assert.That(told["source"]!.GetValue<string>(), Is.EqualTo("best-peer/lab-a"), "verbatim");
+            Assert.That(told["source"]!.GetValue<string>(), Is.EqualTo("windlet-node/lab-a"), "verbatim");
             Assert.That(told["data"]!["peer"]!.GetValue<string>(), Is.EqualTo("lab-a"), "the node's name when it gave none");
             Assert.That(facts[1].Metadata["$correlationId"], Is.EqualTo(MarketHarness.OrderId));
             Assert.That(facts[1].Metadata["tenant-id"], Is.EqualTo(MarketHarness.Orderer), "on the ordering account's stream");
@@ -169,7 +169,7 @@ public class OrderingTests
         _market.Send("report-facts", new Dictionary<string, dynamic?>
         {
             ["Node"] = "lab-b",
-            ["Facts"] = new List<object> { new Dictionary<string, object?> { ["specversion"] = "1.0", ["id"] = "f-b", ["source"] = "best-peer/lab-b", ["type"] = "JobStarted", ["data"] = new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId } } }
+            ["Facts"] = new List<object> { new Dictionary<string, object?> { ["specversion"] = "1.0", ["id"] = "f-b", ["source"] = "windlet-node/lab-b", ["type"] = "JobStarted", ["data"] = new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId } } }
         });
         _market.Send("report-facts", new Dictionary<string, dynamic?>
         {
@@ -720,7 +720,7 @@ public class OrderingTests
     {
         var fact = new Dictionary<string, object?>
         {
-            ["specversion"] = "1.0", ["id"] = factId, ["source"] = $"best-peer/{node}", ["type"] = "JobFailed",
+            ["specversion"] = "1.0", ["id"] = factId, ["source"] = $"windlet-node/{node}", ["type"] = "JobFailed",
             ["data"] = new Dictionary<string, object?> { ["job"] = order, ["reason"] = reason }
         };
         _market.Send("report-facts", new Dictionary<string, dynamic?> { ["Node"] = node, ["Facts"] = new List<object> { fact } });

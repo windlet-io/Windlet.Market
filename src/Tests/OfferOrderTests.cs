@@ -165,7 +165,7 @@ public class OfferOrderTests
         {
             new Dictionary<string, object?>
             {
-                ["specversion"] = "1.0", ["id"] = id, ["source"] = $"best-peer/{MarketHarness.NodeName}", ["type"] = type,
+                ["specversion"] = "1.0", ["id"] = id, ["source"] = $"windlet-node/{MarketHarness.NodeName}", ["type"] = type,
                 ["data"] = reason is null ? new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId } : new Dictionary<string, object?> { ["job"] = MarketHarness.OrderId, ["reason"] = reason }
             }
         }

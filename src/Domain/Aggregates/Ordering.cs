@@ -22,7 +22,7 @@ public class Ordering : AggregateBase
     public const string Running = "running";
     public const string Ended = "ended";
 
-    /// <summary>The facts a node tells about an order, best-peer's types.</summary>
+    /// <summary>The facts a node tells about an order, windlet-node's types.</summary>
     public static readonly IReadOnlySet<string> FactTypes = new HashSet<string>(StringComparer.Ordinal)
         { "ImagePulling", "ImagePulled", "InputsFetched", "JobStarted", "JobListening", "JobFinished", "JobFailed", "JobStopped" };
 

@@ -63,7 +63,7 @@ public sealed class MarketHarness
     {
         var fact = new Dictionary<string, object?>
         {
-            ["specversion"] = "1.0", ["id"] = id, ["source"] = $"best-peer/{NodeName}", ["type"] = type,
+            ["specversion"] = "1.0", ["id"] = id, ["source"] = $"windlet-node/{NodeName}", ["type"] = type,
             ["data"] = data ?? new Dictionary<string, object?> { ["job"] = OrderId }
         };
         Send("report-facts", new Dictionary<string, dynamic?> { ["Facts"] = new List<object> { fact } });
