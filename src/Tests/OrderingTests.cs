@@ -1092,14 +1092,50 @@ public class OrderingTests
     [Test]
     public void A_file_landed_and_an_output_written_in_a_store_on_the_nodes_own_disk_name_it()
     {
-        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true });
-        _market.Place();
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true, ["Node"] = "lab-a", ["Store"] = "local:lab-a:/srv/team" });
         _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "model.bin", ["Store"] = "local:lab-a:/srv/team" });
         Assert.That(_market.OrderEvents.OfType<ResultLandedV2>().Single().Store, Is.EqualTo("local:lab-a:/srv/team"));
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "other.bin", ["Store"] = "local:lab-z:/srv/team" });
+        Assert.That(_market.OrderEvents.OfType<ResultLandedV2>().Select(l => l.Name), Is.EqualTo(new[] { "model.bin" }), "another node's disk is not the one the order is held to");
         foreach (var store in new[] { "local:lab-a:srv/team", "local::/srv", "local:Lab-A:/srv" })
             Assert.Throws<ArgumentException>(() => _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "refused.bin", ["Store"] = store }), store);
         _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "dots.bin", ["Store"] = "local:lab-a:/srv/./team" });
         Assert.That(_market.OrderEvents.OfType<ResultLandedV2>().Select(l => l.Name), Is.EqualTo(new[] { "model.bin" }), "a path with . or .. records nothing");
+    }
+
+    [Test]
+    public void A_store_on_a_nodes_own_disk_is_taken_only_for_an_order_held_to_that_node()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true });
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "model.bin", ["Store"] = "local:lab-a:/srv/team" });
+        Assert.That(_market.OrderEvents.OfType<ResultLandedV2>(), Is.Empty, "an order held to no node");
+
+        foreach (var (node, store) in new (string?, string?)[] { (null, null), ("lab-b", "local:lab-b:/srv/team") })
+        {
+            var market = new MarketHarness();
+            var input = new Dictionary<string, object> { ["Key"] = "data/train.txt", ["Bytes"] = 10L, ["Store"] = "local:lab-c:/srv/team" };
+            market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Inputs"] = new List<string> { "store:data/train.txt" }, ["ResolvedInputs"] = new List<object> { input }, ["Node"] = node, ["Store"] = store });
+            Assert.That(market.OrderEvents, Is.Empty, $"an input on another node's disk, held to {node ?? "none"}");
+        }
+
+        var output = new MarketHarness();
+        output.NodeUp();
+        output.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L });
+        output.Place();
+        output.Fact("JobStarted", "f-start");
+        output.Fact("JobFinished", "f-end");
+        output.Send("store-job-output", new Dictionary<string, dynamic?> { ["Files"] = new List<object> { new Dictionary<string, object> { ["Path"] = "f0", ["Bytes"] = 9L, ["Offset"] = 512L } }, ["Bytes"] = 9L, ["Archive"] = "output.tar", ["Sha256"] = new string('a', 64), ["Store"] = "local:lab-a:/srv/team" });
+        Assert.That(output.OrderEvents.OfType<OutputsStoredV3>(), Is.Empty, "an output on a node's disk for an order held to no node");
+    }
+
+    [Test]
+    public void An_order_held_to_its_stores_node_ends_when_that_node_fails_it_rather_than_waiting_for_no_other()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Node"] = "lab-b", ["Store"] = "local:lab-b:/srv/team" });
+        _market.Send("place-job", new Dictionary<string, dynamic?> { ["NodeId"] = NodeIds.Of(MarketHarness.Orderer, "lab-b"), ["Node"] = "lab-b", ["NodeTenantId"] = MarketHarness.Orderer, ["Device"] = "gpu-0" });
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "inputs-not-fetched" });
+        Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>(), Is.Empty);
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason, Does.StartWith("its inputs were not fetched within storage.input_seconds; it can run only on lab-b"));
     }
 
     [Test]

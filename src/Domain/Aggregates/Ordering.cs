@@ -397,6 +397,7 @@ public class Ordering : AggregateBase
         if (cmd.Port is { } asked && (asked is < LowestPort or > HighestPort || cmd.DiskBytes is null || string.IsNullOrWhiteSpace(cmd.Endpoint) || cmd.Endpoint.Length > EndpointMaxLength)) return;
         if ((cmd.Node is null) != (cmd.Store is null)) return;
         if (cmd.Node is { } held && (!NodeIds.NameShape.IsMatch(held) || LocalStoreNode(cmd.Store!) != held)) return;
+        if (cmd.ResolvedInputs is { } local && local.Any(i => i is { Store: { } store } && LocalStoreNode(store) is { } node && node != cmd.Node)) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         // Who placed it: the command's sender, which the Worker lifted into its metadata (Windlet.Ui#48); the order keeps it as it did.
@@ -426,7 +427,7 @@ public class Ordering : AggregateBase
         Ensure.NotNull(cmd, nameof(cmd));
         Ensure.NotNull(cmd.Metadata, nameof(cmd.Metadata));
         if (!_lands || !Ours(cmd.TenantId) || cmd.Bytes < 0 || string.IsNullOrEmpty(cmd.Name) || _landed.Contains(cmd.Name)) return;
-        if (cmd.Store is { } store && !OwnStore(store)) return;
+        if (cmd.Store is { } store && !OnItsNode(store)) return;
         var landedAt = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         if (cmd.Store is not null)
             RaiseEvent(new ResultLandedV2(cmd.Name, cmd.Bytes, cmd.Sha256, cmd.Store, landedAt, Metadata(cmd.Metadata)));
@@ -519,7 +520,12 @@ public class Ordering : AggregateBase
     /// <summary>The node failed the order before its job started, for its own reason: queued again, or ended once it has had its attempts.</summary>
     private void FailedOnTheNode(string reason, string? factId, DateTime now, IDictionary<string, string> metadata)
     {
-        if (_attempt < MaxAttempts)
+        if (_heldTo is { } heldTo)
+        {
+            RaiseEvent(new JobFailedV1(Bounded($"{reason}; it can run only on {heldTo}, the node its account's store is on, so it was not queued for another node and nothing was billed: once {heldTo} can run it, order it again"), now, Metadata(metadata)));
+            Meter(RunMeteredV1.Job, now, metadata);
+        }
+        else if (_attempt < MaxAttempts)
             RaiseEvent(new JobRequeuedV1(_nodeId!, factId, reason, _attempt + 1, now, Metadata(metadata)));
         else
         {
@@ -602,7 +608,7 @@ public class Ordering : AggregateBase
         if (_output != OutputPending || !Ours(cmd.TenantId) || cmd.Bytes < 0 || cmd.Seconds < 0) return;
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         var metadata = Metadata(cmd.Metadata);
-        if (cmd.Store is not null && (cmd.Archive is null || !OwnStore(cmd.Store) || cmd.Sha256 is not { } hash || !Sha256Hex(hash))) return;
+        if (cmd.Store is not null && (cmd.Archive is null || !OnItsNode(cmd.Store) || cmd.Sha256 is not { } hash || !Sha256Hex(hash))) return;
         if (cmd.Archive is { } archive)
         {
             var archived = (cmd.Files ?? []).Take(MaxFiles).Select(f => new ArchivedFile(f.Path, f.Bytes, f.Offset)).ToList();
@@ -625,6 +631,9 @@ public class Ordering : AggregateBase
         && (store[..colon] is "s3" or "azure-blob"
             ? Uri.TryCreate(store[(colon + 1)..], UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0
             : LocalStoreNode(store) is not null);
+
+    /// <summary>One of the account's own stores, and, on a node's own disk, the disk of the node the order is held to.</summary>
+    private bool OnItsNode(string store) => OwnStore(store) && (LocalStoreNode(store) is not { } node || node == _heldTo);
 
     /// <summary>The node a store on a node's own disk names, <c>local:&lt;node&gt;:/&lt;path&gt;</c> (Windlet.Ui#288), or null when it is not one.</summary>
     private static string? LocalStoreNode(string store)
