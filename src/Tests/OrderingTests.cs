@@ -1054,6 +1054,55 @@ public class OrderingTests
     }
 
     [Test]
+    public void An_order_held_to_the_node_its_accounts_store_is_on_is_placed_there_and_on_no_other_node()
+    {
+        var store = "local:lab-b:/srv/team";
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["Node"] = "lab-b", ["Store"] = store });
+        var held = _market.OrderEvents.OfType<JobHeldToNodeV1>().Single();
+        Assert.That((held.Node, held.Store), Is.EqualTo(("lab-b", store)));
+        Assert.That(_market.OrderEvents.IndexOf(held), Is.GreaterThan(_market.OrderEvents.IndexOf(_market.OrderEvents.OfType<JobQueuedV9>().Single())));
+
+        void Place(string account, string node) => _market.Send("place-job", new Dictionary<string, dynamic?>
+            { ["NodeId"] = NodeIds.Of(account, node), ["Node"] = node, ["NodeTenantId"] = account, ["Device"] = "gpu-0" });
+        Place("acct-ada", "lab-a");
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>(), Is.Empty, "another node of the account is not the store's");
+        Place("acct-host", "lab-b");
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>(), Is.Empty, "a node of that name in another account is not the store's");
+        Place("acct-ada", "lab-b");
+        Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Single().Node, Is.EqualTo("lab-b"));
+
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "model.bin", ["Store"] = store });
+        Assert.That(_market.OrderEvents.OfType<ResultLandedV2>(), Is.Empty, "it asked to land nothing");
+    }
+
+    [Test]
+    public void A_hold_without_its_store_or_naming_another_node_than_the_store_takes_no_order()
+    {
+        foreach (var (node, store) in new (string?, string?)[] { ("lab-b", null), (null, "local:lab-b:/srv/team"), ("lab-b", "local:lab-c:/srv/team"), ("lab-b", "local:lab-b:/srv/../etc") })
+        {
+            var market = new MarketHarness();
+            market.Send("run-job", new Dictionary<string, dynamic?> { ["Node"] = node, ["Store"] = store });
+            Assert.That(market.OrderEvents, Is.Empty, $"{node} {store}");
+        }
+        var plain = new MarketHarness();
+        plain.Send("run-job");
+        Assert.That(plain.OrderEvents.OfType<JobHeldToNodeV1>(), Is.Empty, "an order of an account whose store is not on a node is held to none");
+    }
+
+    [Test]
+    public void A_file_landed_and_an_output_written_in_a_store_on_the_nodes_own_disk_name_it()
+    {
+        _market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Land"] = true });
+        _market.Place();
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "model.bin", ["Store"] = "local:lab-a:/srv/team" });
+        Assert.That(_market.OrderEvents.OfType<ResultLandedV2>().Single().Store, Is.EqualTo("local:lab-a:/srv/team"));
+        foreach (var store in new[] { "local:lab-a:srv/team", "local::/srv", "local:Lab-A:/srv" })
+            Assert.Throws<ArgumentException>(() => _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "refused.bin", ["Store"] = store }), store);
+        _market.Send("land-job-result", new Dictionary<string, dynamic?> { ["Name"] = "dots.bin", ["Store"] = "local:lab-a:/srv/./team" });
+        Assert.That(_market.OrderEvents.OfType<ResultLandedV2>().Select(l => l.Name), Is.EqualTo(new[] { "model.bin" }), "a path with . or .. records nothing");
+    }
+
+    [Test]
     public void An_order_with_no_disk_keeps_no_output()
     {
         _market.Send("run-job", new Dictionary<string, dynamic?> { ["KeepDays"] = 7, ["DiskBytes"] = null });

@@ -40,6 +40,8 @@
     "Land": { "type": ["boolean", "null"], "description": "Whether what the job moves into /land reaches the account's storage as it runs (Windlet.Ui#108). It needs a disk." },
     "KeepDays": { "type": ["integer", "null"], "minimum": 0, "maximum": 3650, "description": "How long the order's output and what it lands are kept, its own value over the account's (Windlet.Ui#248): days counted from when each is stored, 0 until deleted. Recorded as OutputKeepSetV1 after the order, for an order with a disk." },
     "Name": { "type": ["string", "null"], "maxLength": 80, "description": "What the order is for, in its sender's words (Windlet.Ui#281). Recorded as OrderNamedV1 after the order; blank records none." },
+    "Node": { "type": ["string", "null"], "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9-]{0,63}$", "description": "The one node of the account the order runs on, the node whose own disk is the account's store (Windlet.Ui#288); set with Store, which names it. Recorded as JobHeldToNodeV1 after the order; placed on no other node." },
+    "Store": { "type": ["string", "null"], "maxLength": 256, "pattern": "^local:[a-z0-9][a-z0-9-]{0,63}:/[^/]", "description": "The account's store on that node's disk, local:<Node>:/<path> (Windlet.Ui#288), with Node." },
     "Inputs": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 100, "description": "The inputs as the renter named them: keys, prefixes ending in / and orders/<order>/, at most 100." },
     "ResolvedInputs": {
       "type": "array",
@@ -49,7 +51,7 @@
         "properties": {
           "Key": { "type": "string", "minLength": 1, "maxLength": 256 },
           "Bytes": { "type": "integer", "minimum": 0 },
-          "Store": { "type": "string", "pattern": "^(s3|azure-blob):https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:([0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/", "maxLength": 256, "description": "The account's own store the input is read from (Windlet.Ui#288), its kind first; its Bytes 0 when the platform cannot read its size. Absent for the platform's storage." }
+          "Store": { "type": "string", "pattern": "^((s3|azure-blob):https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:([0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/|local:[a-z0-9][a-z0-9-]{0,63}:/[^/])", "maxLength": 256, "description": "The account's own store the input is read from (Windlet.Ui#288), its kind first; its Bytes 0 when the platform cannot read its size. Absent for the platform's storage." }
         },
         "required": ["Key", "Bytes"],
         "additionalProperties": false

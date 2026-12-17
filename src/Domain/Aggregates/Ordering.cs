@@ -106,6 +106,7 @@ public class Ordering : AggregateBase
     public override string AggregateId => _id;
 
     private string _tenantId = string.Empty;
+    private string? _heldTo;
 
     /// <summary>Placed on a node of its own account's: it costs nothing however it was ordered (Windlet.Ui#173).</summary>
     private bool _onOwnNode;
@@ -174,6 +175,7 @@ public class Ordering : AggregateBase
         RegisterTransition<OutputForgottenV1>(_ => _output = OutputForgotten);
         RegisterTransition<OutputKeepSetV1>(evt => _keep = (evt.Days, evt.Until));
         RegisterTransition<OrderNamedV1>(_ => { });
+        RegisterTransition<JobHeldToNodeV1>(e => _heldTo = e.Node);
         RegisterTransition<OutputFileNamedV1>(Apply);
         RegisterTransition<OrderResultsSetV1>(evt => (_resultsBytes, _resultsAt) = (evt.Bytes, evt.SetAt));
         RegisterTransition<OutputExpiredV1>(_ => _output = OutputForgotten);
@@ -393,6 +395,8 @@ public class Ordering : AggregateBase
         if (cmd.Land == true && cmd.DiskBytes is null) return;
         if (cmd.ResolvedInputs is { } named && named.Any(i => i is { Store: { } store } && !OwnStore(store))) return;
         if (cmd.Port is { } asked && (asked is < LowestPort or > HighestPort || cmd.DiskBytes is null || string.IsNullOrWhiteSpace(cmd.Endpoint) || cmd.Endpoint.Length > EndpointMaxLength)) return;
+        if ((cmd.Node is null) != (cmd.Store is null)) return;
+        if (cmd.Node is { } held && (!NodeIds.NameShape.IsMatch(held) || LocalStoreNode(cmd.Store!) != held)) return;
 
         var now = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         // Who placed it: the command's sender, which the Worker lifted into its metadata (Windlet.Ui#48); the order keeps it as it did.
@@ -412,6 +416,8 @@ public class Ordering : AggregateBase
             RaiseEvent(new OutputKeepSetV1(days, null, now, cmd.Metadata));
         if (InputText.Sanitise(cmd.Name, 2 * NameMaxLength) is { } name && name.EnumerateRunes().Count() <= NameMaxLength)
             RaiseEvent(new OrderNamedV1(name, now, cmd.Metadata));
+        if (cmd.Node is { } node)
+            RaiseEvent(new JobHeldToNodeV1(node, cmd.Store!, now, cmd.Metadata));
     }
 
     /// <summary>One file of an order that asked to land its results is stored, on the platform's storage or, with Store, in the account's own (Windlet.Ui#288). Whatever the order's phase, since a file may finish uploading as it ends; the same name twice adds nothing.</summary>
@@ -441,6 +447,7 @@ public class Ordering : AggregateBase
         if (string.IsNullOrWhiteSpace(cmd.NodeTenantId) || !NodeIds.NameShape.IsMatch(cmd.Node ?? string.Empty) || string.IsNullOrWhiteSpace(cmd.Device)) return;
         if (!string.Equals(cmd.NodeId, NodeIds.Of(cmd.NodeTenantId, cmd.Node!), StringComparison.Ordinal)) return;
         if (_tried.Contains(cmd.NodeId)) return;
+        if (_heldTo is { } heldTo && (!string.Equals(cmd.Node, heldTo, StringComparison.Ordinal) || !Ours(cmd.NodeTenantId))) return;
         var placedAt = CommandTime.AppliesOf(cmd.Metadata) ?? utcNow;
         // An order by size (taken before Windlet.Ui#234) accepts no offer and is placed no more.
         if (_accepted?.FirstOrDefault(a => string.Equals(a.Offer, cmd.Offer, StringComparison.Ordinal)) is not { } sold) return;
@@ -614,8 +621,21 @@ public class Ordering : AggregateBase
     }
 
     private static bool OwnStore(string store) =>
-        store.Length <= 256 && store.IndexOf(':') is var colon and > 0 && store[..colon] is "s3" or "azure-blob"
-        && Uri.TryCreate(store[(colon + 1)..], UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0;
+        store.Length <= 256 && store.IndexOf(':') is var colon and > 0
+        && (store[..colon] is "s3" or "azure-blob"
+            ? Uri.TryCreate(store[(colon + 1)..], UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0
+            : LocalStoreNode(store) is not null);
+
+    /// <summary>The node a store on a node's own disk names, <c>local:&lt;node&gt;:/&lt;path&gt;</c> (Windlet.Ui#288), or null when it is not one.</summary>
+    private static string? LocalStoreNode(string store)
+    {
+        if (store.Length > 256 || !store.StartsWith("local:", StringComparison.Ordinal)) return null;
+        var rest = store["local:".Length..];
+        var colon = rest.IndexOf(':');
+        if (colon <= 0 || !NodeIds.NameShape.IsMatch(rest[..colon])) return null;
+        var path = rest[(colon + 1)..];
+        return path.Length > 1 && path[0] == '/' && path.Split('/').Skip(1).All(p => p.Length > 0 && p is not ("." or "..")) ? rest[..colon] : null;
+    }
 
     private static bool Sha256Hex(string hash) => hash.Length == 64 && hash.All(Uri.IsHexDigit);
 

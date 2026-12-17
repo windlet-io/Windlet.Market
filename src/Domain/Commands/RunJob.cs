@@ -41,6 +41,10 @@ public class RunJob : Command
     public int? KeepDays { get; set; }
     /// <summary>What the order is for, in its sender's words (Windlet.Ui#281); null when it has none.</summary>
     public string? Name { get; set; }
+    /// <summary>The one node of its account the order runs on, the node whose own disk is the account's store (Windlet.Ui#288); null for any.</summary>
+    public string? Node { get; set; }
+    /// <summary>That store, <c>local:&lt;Node&gt;:&lt;path&gt;</c>, with <see cref="Node"/>.</summary>
+    public string? Store { get; set; }
     public List<string>? Inputs { get; set; }
     public List<InputObject>? ResolvedInputs { get; set; }
     /// <summary>What the edge still writes; an order is billed at its accepted offers' prices (<see cref="Accepted"/>), never at this.</summary>
