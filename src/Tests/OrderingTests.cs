@@ -1117,6 +1117,10 @@ public class OrderingTests
             market.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Inputs"] = new List<string> { "store:data/train.txt" }, ["ResolvedInputs"] = new List<object> { input }, ["Node"] = node, ["Store"] = store });
             Assert.That(market.OrderEvents, Is.Empty, $"an input on another node's disk, held to {node ?? "none"}");
         }
+        var own = new MarketHarness();
+        var kept = new Dictionary<string, object> { ["Key"] = "data/train.txt", ["Bytes"] = 10L, ["Store"] = "local:lab-b:/srv/team" };
+        own.Send("run-job", new Dictionary<string, dynamic?> { ["DiskBytes"] = 1024L, ["Inputs"] = new List<string> { "store:data/train.txt" }, ["ResolvedInputs"] = new List<object> { kept }, ["Node"] = "lab-b", ["Store"] = "local:lab-b:/srv/team" });
+        Assert.That(own.OrderEvents.OfType<InputsResolvedV2>().Single().Inputs.Single().Store, Is.EqualTo("local:lab-b:/srv/team"), "an input on the disk of the node the order is held to");
 
         var output = new MarketHarness();
         output.NodeUp();
@@ -1136,6 +1140,9 @@ public class OrderingTests
         _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "inputs-not-fetched" });
         Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>(), Is.Empty);
         Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason, Does.StartWith("its inputs were not fetched within storage.input_seconds; it can run only on lab-b"));
+        Assert.That(_market.OrderEvents.OfType<RunMeteredV1>().Single().Cause, Is.EqualTo(RunMeteredV1.Job), "metered as the job's own end, never as the node's");
+        _market.Send("fail-job", new Dictionary<string, dynamic?> { ["Why"] = "inputs-not-fetched" });
+        Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Count(), Is.EqualTo(1), "a second fail adds nothing");
     }
 
     [Test]

@@ -522,7 +522,7 @@ public class Ordering : AggregateBase
     {
         if (_heldTo is { } heldTo)
         {
-            RaiseEvent(new JobFailedV1(Bounded($"{reason}; it can run only on {heldTo}, the node its account's store is on, so it was not queued for another node and nothing was billed: once {heldTo} can run it, order it again"), now, Metadata(metadata)));
+            RaiseEvent(new JobFailedV1(Bounded($"{reason}; it can run only on {heldTo}, the node its account's store is on, so it was not queued for another node and nothing was billed: {(ImageTooLargeReasons.Contains(reason) ? SmallerImage : $"once {heldTo} can run it, order it again")}"), now, Metadata(metadata)));
             Meter(RunMeteredV1.Job, now, metadata);
         }
         else if (_attempt < MaxAttempts)
