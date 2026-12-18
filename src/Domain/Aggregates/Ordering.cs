@@ -76,6 +76,7 @@ public class Ordering : AggregateBase
         "its inputs were not fetched",
         "its inputs need more disk than the node has free",
         "the node could not make the order's disk",
+        "the node has no room for the order's disk",
         "this node does not offer the network its placement named",
         "the node could not open the order's network",
         "this node does not land an order's results as its placement asked"

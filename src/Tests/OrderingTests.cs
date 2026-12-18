@@ -635,14 +635,14 @@ public class OrderingTests
         PlaceOn("lab-b");
         FailedByNode("f-b", "its image's pull made no progress within the node's bound, so the node gave it up", "lab-b");
         PlaceOn("lab-c");
-        FailedByNode("f-c", "the node could not make the order's disk", "lab-c");
+        FailedByNode("f-c", "the node has no room for the order's disk", "lab-c");
 
         Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>().Select(r => (r.Attempt, r.Reason)), Is.EqualTo(new[]
         {
             (2, "the node that ran it was lost"), (3, "its image's pull made no progress within the node's bound, so the node gave it up")
         }));
         Assert.That(_market.OrderEvents.OfType<JobFailedV1>().Single().Reason,
-            Is.EqualTo("the node could not make the order's disk; it was placed on 3 nodes and none could run it, so nothing was billed: order it again later"));
+            Is.EqualTo("the node has no room for the order's disk; it was placed on 3 nodes and none could run it, so nothing was billed: order it again later"));
     }
 
     [Test]
