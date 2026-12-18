@@ -613,6 +613,18 @@ public class OrderingTests
         Assert.That(_market.OrderEvents.OfType<JobPlacedV3>().Last().NodeId, Is.EqualTo(NodeIds.Of(MarketHarness.Host, "lab-b")));
     }
 
+    [TestCase("the node could not make the order's disk")]
+    [TestCase("the node has no room for the order's disk")]
+    public void An_order_its_node_had_no_disk_for_is_queued_again(string reason)
+    {
+        _market.NodeUp();
+        NodeUp("lab-b");
+        _market.OrderPlaced();
+        FailedByNode("f-disk", reason);
+
+        Assert.That(_market.OrderEvents.OfType<JobRequeuedV1>().Single().Reason, Is.EqualTo(reason));
+    }
+
     [Test]
     public void An_order_placed_to_land_on_a_node_that_no_longer_lands_is_queued_again()
     {
